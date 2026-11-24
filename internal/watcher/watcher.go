@@ -10,7 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -280,7 +280,7 @@ func (w *Watcher) reportSkipped(skipped skippedPaths, full bool) {
 	for path := range skipped {
 		paths = append(paths, path)
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 
 	next := make(map[string]struct{}, len(skipped))
 	if !full {
@@ -532,10 +532,5 @@ func shouldSkipNodeModules(rel string) bool {
 	if rel == "." || rel == "" {
 		return false
 	}
-	for _, part := range strings.Split(rel, "/") {
-		if part == "node_modules" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Split(rel, "/"), "node_modules")
 }
