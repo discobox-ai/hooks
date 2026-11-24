@@ -238,6 +238,10 @@ and intentionally continued fail-open with the candidate changes it had, so
 subsequent observed-change or enqueue events from the same batch may include
 paths Git would normally ignore.
 
+Watcher errors are audited with `watch.failed`. The daemon records each distinct
+message at most once per 10 minutes, with `repeats` counting suppressed reports.
+See the [watcher design](../watcher/DESIGN.md) for scan and retry behavior.
+
 The canonical event type and `details` field catalog lives in
 `pkg/api.KnownEventTypes`. Production event emitters in daemon, manager, and
 store code populate the required fields documented there so
