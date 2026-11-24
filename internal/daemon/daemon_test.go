@@ -1801,3 +1801,134 @@ func TestNewRuntimeAppliesDefaultIdleTimeout(t *testing.T) {
 		t.Fatalf("negative idle timeout = %s, want it preserved", disabled.cfg.IdleTimeout)
 	}
 }
+
+func TestWatchLoopAuditsPermissionErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permission bits do not deny reads on Windows")
+	}
+	ctx := t.Context()
+	repo := t.TempDir()
+	locked := filepath.Join(repo, "locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lock := func(path string) {
+		t.Helper()
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(path, 0o755); err != nil {
+				t.Error(err)
+			}
+		})
+		if _, err := os.ReadDir(path); !errors.Is(err, os.ErrPermission) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Skip("directory permission bits do not deny reads for this user")
+		}
+	}
+	lock(locked)
+	st, err := hookstore.Open(ctx, hookstore.Options{Path: filepath.Join(t.TempDir(), "hooks.db")})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	r := &runtimeState{cfg: Config{RepoRoot: repo}, store: st, ctx: ctx}
+	w, err := watcher.New(repo, watcher.Options{PeriodicResync: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("new watcher with an unreadable subdirectory: %v", err)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		r.watchLoop(w)
+	}()
+	t.Cleanup(func() {
+		_ = w.Close()
+		<-stopped
+	})
+
+	watchFailures := func(path string) int {
+		t.Helper()
+		events, err := st.ListEvents(ctx, hookstore.EventQuery{Limit: 100})
+		if err != nil {
+			t.Fatalf("list events: %v", err)
+		}
+		count := 0
+		for _, event := range events {
+			message, _ := event.Details["error"].(string)
+			if event.Type != "watch.failed" || !strings.Contains(message, "open "+path+":") {
+				continue
+			}
+			if event.Details["repo_root"] != repo || event.Details["repeats"] != float64(0) {
+				t.Fatalf("unexpected watch.failed details: %#v", event.Details)
+			}
+			count++
+		}
+		return count
+	}
+
+	// An unreadable subdirectory generates a report at startup. Losing access
+	// to the root after startup instead causes each periodic rescan to fail.
+	deadline := time.Now().Add(3 * time.Second)
+	for watchFailures(locked) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("unreadable subdirectory left no watch.failed audit event")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	lock(repo)
+	deadline = time.Now().Add(3 * time.Second)
+	for watchFailures(repo) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("unreadable watch root left no watch.failed audit event")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(500 * time.Millisecond) // Allow several more periodic rescans.
+	if got := watchFailures(repo); got != 1 {
+		t.Fatalf("unreadable watch root generated %d audit events, want 1", got)
+	}
+}
+
+func TestWatchErrorDedupRecordsRepeatsOncePerInterval(t *testing.T) {
+	d := watchErrorDedup{interval: time.Minute}
+	t0 := time.Unix(1_700_000_000, 0)
+	observe := func(msg string, at time.Duration, wantRepeats int, wantRecord bool) {
+		t.Helper()
+		repeats, record := d.observe(msg, t0.Add(at))
+		if record != wantRecord || repeats != wantRepeats {
+			t.Fatalf("observe(%q, +%s) = (%d, %t), want (%d, %t)", msg, at, repeats, record, wantRepeats, wantRecord)
+		}
+	}
+	observe("scan: permission denied", 0, 0, true)
+	for i := 1; i <= 59; i++ {
+		observe("scan: permission denied", time.Duration(i)*time.Second, 0, false)
+	}
+	// A different error is recorded at once, without disturbing the first.
+	observe("watch: too many open files", 30*time.Second, 0, true)
+	// Once the interval has passed, the persistent error is recorded again with
+	// the count of repeats suppressed in between.
+	observe("scan: permission denied", time.Minute, 59, true)
+	observe("scan: permission denied", time.Minute+time.Second, 0, false)
+	// An error not seen for a whole interval is forgotten; seen again, it is new.
+	observe("watch: too many open files", 2*time.Minute+time.Second, 0, true)
+	if _, ok := d.seen["scan: permission denied"]; ok {
+		t.Fatalf("error last seen over an interval ago was not forgotten: %#v", d.seen)
+	}
+}
+
+func TestWatchErrorDedupKeepsCountOfErrorStillRepeating(t *testing.T) {
+	d := watchErrorDedup{interval: time.Minute}
+	t0 := time.Unix(1_700_000_000, 0)
+	d.observe("a", t0)
+	d.observe("a", t0.Add(59*time.Second))
+	// "a" was recorded over an interval ago but seen recently, so another
+	// error arriving must not forget it or its suppressed count.
+	d.observe("b", t0.Add(61*time.Second))
+	if repeats, record := d.observe("a", t0.Add(62*time.Second)); !record || repeats != 1 {
+		t.Fatalf("observe(a) = (%d, %t), want (1, true)", repeats, record)
+	}
+}

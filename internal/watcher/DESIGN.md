@@ -91,9 +91,8 @@ still arrive as batches.
   keeps failing; once a full pass no longer fails on it, it is forgotten and
   reported again if it fails later. An error dropped because `Errors` was full
   does not count as reported, so a later pass sends it again.
-- Reporting stops at the `Errors` channel. The daemon reads and discards it
-  today, so a skipped path is not yet visible to the user; surfacing watcher
-  errors is the daemon's to do.
+- The daemon consumes `Errors` and surfaces them in the audit stream as
+  `watch.failed` events, with time-based suppression of repeated messages.
 
 ## Non-Responsibilities
 

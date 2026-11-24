@@ -12,3 +12,6 @@
   A stopped failed runtime must never be reported successful without a retry.
 - In LSP startup tests, wait for a terminal hook status as well as settled work.
   The startup marker can clear before the ready status is persisted.
+- Exercise repeated rescan failures at the watch root when testing daemon audit
+  deduplication. The watcher reports skipped subdirectories only once per
+  failure, so a subdirectory fixture alone cannot catch daemon-side flooding.
