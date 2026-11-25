@@ -141,15 +141,15 @@ queued run, not requeued.
 
 ## Daemon Session Lifecycle
 
-Each daemon process inserts one `daemon_sessions` row at startup and emits a
-matching `daemon.started` audit event. The daemon updates `last_heartbeat` about
-every 15 seconds. On graceful shutdown, it sets `ended_at`, records an
-`end_reason`, and emits `daemon.shutdown`.
+A daemon claims the session socket before resetting the runtime temp directory,
+refreshing hooks, or writing session rows. A second daemon exits while the socket
+is in use. The listener that bound the socket unlinks it on close.
 
-Startup is also the recovery point for missed daemon exits. Before inserting the
-new row, the daemon marks any prior unended row for the same session as ended at
-that row's last heartbeat and emits `daemon.terminated`. This records that file
-watch events may have been missed between the last heartbeat and the new startup.
+Startup ends any prior open session row at its last heartbeat and emits
+`daemon.terminated`, marking the gap in file monitoring. The daemon then inserts
+its own `daemon_sessions` row and emits `daemon.started`. It updates
+`last_heartbeat` about every 15 seconds. On graceful shutdown, it sets
+`ended_at`, records an `end_reason`, and emits `daemon.shutdown`.
 
 ## Ignore Policy
 
