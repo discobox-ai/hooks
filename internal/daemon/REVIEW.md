@@ -15,3 +15,7 @@
 - Exercise repeated rescan failures at the watch root when testing daemon audit
   deduplication. The watcher reports skipped subdirectories only once per
   failure, so a subdirectory fixture alone cannot catch daemon-side flooding.
+- Never remove the daemon socket by path on exit. The listener unlinks the file
+  it bound when it closes, and `http.Server.Shutdown` closes it before draining
+  connections, so a later path-based remove can delete a newer daemon's live
+  socket. A daemon that never bound the socket must not touch it either.
