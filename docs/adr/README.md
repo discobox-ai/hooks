@@ -17,4 +17,5 @@ date it was written plus three random digits.
 | ADR | Title | Status |
 |---|---|---|
 | [26-11-24-740](26-11-24-740-a-sessions-runtime-files-live-in-one-short-directory-keyed-by-a-digest.md) | A session's runtime files live in one short directory keyed by a digest | Proposed |
+| [26-11-25-832](26-11-25-832-on-windows-the-daemon-reads-a-hooks-shebang-and-starts-its-interpreter.md) | On Windows, the daemon reads a hook's shebang and starts its interpreter | Proposed |
 <!-- /repostd:adr-index -->
