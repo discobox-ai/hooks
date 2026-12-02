@@ -57,7 +57,6 @@ the same session do not share daemon state.
 
 | Package/path | Ownership |
 | --- | --- |
-| [`internal/hooklaunch`](internal/hooklaunch/DESIGN.md) | Each platform's hook file forms and how they start. |
 | [`pkg/hooks`](pkg/hooks) | Public hook model and orchestration-facing types shared across subpackages. |
 | [`pkg/api`](pkg/api/DESIGN.md) | Unix-socket OpenAPI contract, generated API scaffolding, generated core-model aliases, request/response DTOs, and the audit event type catalog shared by daemon, manager, service, client, and CLI. |
 | [`pkg/client`](pkg/client/DESIGN.md) | Unix-socket client used by CLI and future integrations. |
@@ -65,6 +64,7 @@ the same session do not share daemon state.
 | [`internal/parser`](internal/parser/DESIGN.md) | Hook file format, front matter parsing, discovery, validation, and metadata normalization. |
 | [`internal/matcher`](internal/matcher/DESIGN.md) | Git-ignore filtering, glob matching, and changed-file-to-hook mapping. |
 | [`internal/watcher`](internal/watcher/DESIGN.md) | Stable filesystem change detection from the Git root. |
+| [`internal/hooklaunch`](internal/hooklaunch/DESIGN.md) | Each platform's hook file forms and how they start. |
 | [`internal/runner`](internal/runner/DESIGN.md) | Single hook process execution, environment construction, timeout, and output capture. |
 | [`internal/processhelper`](internal/processhelper/DESIGN.md) | Reusable self-reexec stdio helper for tying child process trees to parent liveness. |
 | [`internal/store`](internal/store/DESIGN.md) | GORM-backed session persistence, migrations, statuses, queue, and run history. |

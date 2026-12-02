@@ -19,12 +19,9 @@ Rules:
 - Ignore hidden files whose base name starts with `.`.
 - Ignore the global hook ignore file, if present at `.discobox/hooks/ignore`.
 - Read only the running platform's hook forms (ADR 26-11-25-832). On Windows a
-  hook is a file with a Windows extension, for now only `.ps1`; every other
-  file is ignored there, `.sh` hooks and `engine: ai` prompt files included. On
-  every other platform `.ps1` files are ignored and the rest are read. A file of
-  the other platform's form is skipped like a hidden file: it is not a
-  validation error and does not appear in status. `hooklaunch.IsPlatformForm`
-  owns the set; extensions compare without case.
+  hook is a `.ps1` file. Other platforms skip `.ps1` files. Skipped files
+  produce no validation errors or status entries. `hooklaunch.IsPlatformForm`
+  compares extensions without case.
 - Derive hook IDs from filenames after removing common hook extensions and any
   leading numeric order prefix such as `90-`; `90-review-lint.sh` becomes
   `review-lint`, and `lint.sh` and `lint.ps1` share the ID `lint`.
@@ -45,24 +42,7 @@ Script hooks are executable files with a shebang, front matter, and command body
 go test ./...
 ```
 
-A repository that wants a hook on both Unix and Windows keeps two files, such
-as `go-check.sh` and `go-check.ps1`. A Windows hook is a PowerShell script with
-the same `#---` front matter and no shebang:
-
-```powershell
-#---
-# name: Go tests
-# type: file
-# pattern: "**/*.go"
-#---
-go test ./...
-exit $LASTEXITCODE
-```
-
-Windows PowerShell 5.1 does not stop a script when a native command fails, and
-`-File` exits with the value of an explicit `exit` (or 1 after a terminating
-error). A `.ps1` hook therefore ends with `exit $LASTEXITCODE`, or its own
-`exit`, so its exit status reflects the command it ran.
+See the [PowerShell hook example](../hooklaunch/DESIGN.md#powershell-hook-example).
 
 Prompt-style files may be parsed for compatibility, but native AI execution is
 not part of the initial runner. If accepted, the parser should preserve the body
@@ -218,12 +198,8 @@ Default engine. Script hooks must have:
 - executable bit on Unix, unless the file is a `.ps1` hook
 - valid front matter
 
-What the file needs is decided by its form, not by the platform parsing it. The
-runner starts the file from the Git root: on Unix it execs it by path and the
-kernel honors the shebang; on Windows it starts a `.ps1` hook with Windows
-PowerShell at `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe
--NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <hook>`
-(`hooklaunch`).
+The file form determines validation. The runner starts the hook from the Git
+root using [hooklaunch](../hooklaunch/DESIGN.md#starting-a-hook).
 
 ### `lsp`
 

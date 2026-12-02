@@ -2,9 +2,10 @@
 
 - **Status**: Accepted
 - **Date**: 2026-11-25
-  Accepted by the owner by merging #22, 2026-12-02
 
 ## Context
+
+The owner accepted this decision by merging #22 on 2026-12-02.
 
 A hook file is a script with a shebang, front matter, and a body
 (`parser/DESIGN.md`, Hook File Shapes). The parser requires the shebang for
