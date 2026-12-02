@@ -1,7 +1,8 @@
 # 26-11-25-832 — On Windows, hooks are PowerShell scripts, and each platform ignores the other's
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-11-25
+  Accepted by the owner by merging #22, 2026-12-02
 
 ## Context
 
