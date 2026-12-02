@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	hooks "github.com/discobox-ai/hooks"
+	"github.com/discobox-ai/hooks/hooklaunch"
 	"github.com/discobox-ai/x/frontmatter"
 )
 
@@ -80,8 +81,16 @@ func fieldError(path, field string, format string, args ...any) error {
 }
 
 // Discover reads direct hook files from repoRoot/.discobox/hooks. An absent hooks
-// directory is not an error.
+// directory is not an error. Only this platform's hook forms are read: on
+// Windows a hook is a .ps1 file, and on every other platform .ps1 files are not
+// hooks. A file of another platform's form is skipped like a hidden file, not
+// reported as invalid.
 func Discover(repoRoot string) (*Discovery, error) {
+	return discover(repoRoot, runtime.GOOS)
+}
+
+// discover is Discover for the platform goos, a runtime.GOOS value.
+func discover(repoRoot, goos string) (*Discovery, error) {
 	repoRoot, err := filepath.Abs(repoRoot)
 	if err != nil {
 		return nil, err
@@ -110,7 +119,7 @@ func Discover(repoRoot string) (*Discovery, error) {
 			out.GlobalIgnoreAbsPath = ignorePath
 			continue
 		}
-		if entry.IsDir() || strings.HasPrefix(name, ".") {
+		if entry.IsDir() || strings.HasPrefix(name, ".") || !hooklaunch.IsPlatformForm(name, goos) {
 			continue
 		}
 		path := filepath.Join(hooksDir, name)
@@ -307,21 +316,12 @@ func validateHook(h hooks.Hook, data []byte) error {
 			return fieldError(h.RelPath, "phase", "invalid phase %q: use lowercase letters, digits, hyphens, and underscores", h.Phase)
 		}
 	}
-	if h.Engine == hooks.HookEngineScript {
-		if !frontmatter.HasShebangLine(data) {
-			return fieldError(h.RelPath, "shebang", "script hooks require shebang as first line")
-		}
-		if runtime.GOOS != "windows" && !h.Executable {
-			return fieldError(h.RelPath, "mode", "script hooks must be executable")
+	if h.Engine == hooks.HookEngineScript || h.Engine == hooks.HookEngineLSP {
+		if err := validateStartable(h, data); err != nil {
+			return err
 		}
 	}
 	if h.Engine == hooks.HookEngineLSP {
-		if !frontmatter.HasShebangLine(data) {
-			return fieldError(h.RelPath, "shebang", "lsp hooks require shebang as first line")
-		}
-		if runtime.GOOS != "windows" && !h.Executable {
-			return fieldError(h.RelPath, "mode", "lsp hooks must be executable")
-		}
 		if strings.TrimSpace(h.LanguageID) == "" {
 			return fieldError(h.RelPath, "language_id", "lsp hooks require language_id")
 		}
@@ -333,6 +333,24 @@ func validateHook(h hooks.Hook, data []byte) error {
 		default:
 			return fieldError(h.RelPath, "min_severity", "unsupported severity %q", h.MinSeverity)
 		}
+	}
+	return nil
+}
+
+// validateStartable checks what a hook file needs for the daemon to start it.
+// A Windows form (.ps1) is started by Windows PowerShell, so it needs neither a
+// shebang nor the executable bit. Any other file is exec'd by path and the OS
+// reads its shebang, so it needs both; the bit is only checked off Windows,
+// whose filesystems do not carry it.
+func validateStartable(h hooks.Hook, data []byte) error {
+	if hooklaunch.IsWindowsForm(h.RelPath) {
+		return nil
+	}
+	if !frontmatter.HasShebangLine(data) {
+		return fieldError(h.RelPath, "shebang", "%s hooks require shebang as first line", h.Engine)
+	}
+	if runtime.GOOS != "windows" && !h.Executable {
+		return fieldError(h.RelPath, "mode", "%s hooks must be executable", h.Engine)
 	}
 	return nil
 }

@@ -13,4 +13,9 @@
   execution packages decide how unsupported engines are handled.
 - Preserve stable filename-derived IDs. Changing ID normalization is a data
   migration concern because status and run history reference hook IDs.
+- On every `discobox-ai/x` bump, diff `frontmatter`'s `idExtensions` between
+  the two revisions, and put each change in `DESIGN.md` (IDs) and in the
+  `TestNormalizeID` contract list. The ID rule lives in that library, so a bump
+  can rename hooks without a line of this package changing. The `.ps1` bump
+  also brought `.cmd`, `.bat`, `.yaml` and `.yml` without anyone asking for them.
 - Update `DESIGN.md` whenever the accepted hook file format changes.
