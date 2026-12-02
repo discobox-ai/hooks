@@ -57,6 +57,7 @@ the same session do not share daemon state.
 
 | Package/path | Ownership |
 | --- | --- |
+| [`internal/hooklaunch`](internal/hooklaunch/DESIGN.md) | Each platform's hook file forms and how they start. |
 | [`pkg/hooks`](pkg/hooks) | Public hook model and orchestration-facing types shared across subpackages. |
 | [`pkg/api`](pkg/api/DESIGN.md) | Unix-socket OpenAPI contract, generated API scaffolding, generated core-model aliases, request/response DTOs, and the audit event type catalog shared by daemon, manager, service, client, and CLI. |
 | [`pkg/client`](pkg/client/DESIGN.md) | Unix-socket client used by CLI and future integrations. |

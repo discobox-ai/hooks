@@ -29,3 +29,6 @@ grace period, then force-kills the child process tree if it is still running.
   state here.
 - Keep process-tree mechanics inside platform-specific files.
 - Do not encode hook, daemon, LSP, or session semantics in this package.
+  In particular the helper does not know hook forms: its caller resolves a hook
+  file to a program first (`hooklaunch.Command`, called by `lspclient.Start`),
+  so a `.ps1` LSP hook reaches the helper as `powershell.exe … -File <hook>`.

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/discobox-ai/hooks/internal/hooklaunch"
 )
 
 const (
@@ -35,10 +37,12 @@ type HookDefinition struct {
 	Path    string
 	Pattern string
 
-	// Command is the executable path from the hook definition. Relative paths are
-	// resolved from RepoRoot by Run.
+	// Command is the hook file's path from the hook definition. Relative paths
+	// are resolved from RepoRoot by Run, which starts it as hooklaunch.Command
+	// says: by path, or through Windows PowerShell for a .ps1 hook on Windows.
 	Command string
-	// Args are passed directly to Command. Runner does not invoke a shell.
+	// Args are passed to the hook as its arguments. Runner does not invoke a
+	// shell to interpret them.
 	Args []string
 }
 
@@ -137,7 +141,8 @@ func Run(ctx context.Context, req Request) Result {
 		cmdPath = filepath.Join(req.RepoRoot, cmdPath)
 	}
 
-	cmd := exec.CommandContext(ctx, cmdPath, req.Hook.Args...)
+	prog, args := hooklaunch.Command(cmdPath, req.Hook.Args)
+	cmd := exec.CommandContext(ctx, prog, args...)
 	cmd.Dir = req.RepoRoot
 	cmd.Env = BuildEnv(req, changedFilesJSON)
 	cmd.Stdout = writer

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"github.com/discobox-ai/hooks/internal/hooklaunch"
 	"github.com/discobox-ai/hooks/internal/processhelper"
 )
 
@@ -116,9 +117,12 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	if env == nil {
 		env = os.Environ()
 	}
+	// The hook form is resolved here, in the parent, so the helper is handed a
+	// plain program and stays free of hook semantics.
+	prog, args := hooklaunch.Command(cmdPath, opts.Args)
 	cmd, err := processhelper.CommandContext(ctx, processhelper.CommandOptions{
-		Command: cmdPath,
-		Args:    opts.Args,
+		Command: prog,
+		Args:    args,
 		Dir:     repoRoot,
 		Env:     env,
 		Grace:   2 * time.Second,
