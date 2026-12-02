@@ -33,3 +33,24 @@ Both spawn sites call it in the parent process: `runner.Run` before
 `exec.CommandContext`, and `lspclient.Start` before
 `processhelper.CommandContext`, so the process helper stays free of hook
 semantics.
+
+## PowerShell hook example
+
+A repository that wants a hook on both Unix and Windows keeps two files, such
+as `go-check.sh` and `go-check.ps1`. A Windows hook is a PowerShell script with
+the same `#---` front matter and no shebang:
+
+```powershell
+#---
+# name: Go tests
+# type: file
+# pattern: "**/*.go"
+#---
+go test ./...
+exit $LASTEXITCODE
+```
+
+Windows PowerShell 5.1 does not stop a script when a native command fails, and
+`-File` exits with the value of an explicit `exit` (or 1 after a terminating
+error). A `.ps1` hook therefore ends with `exit $LASTEXITCODE`, or its own
+`exit`, so its exit status reflects the command it ran.

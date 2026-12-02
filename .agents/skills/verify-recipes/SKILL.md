@@ -28,6 +28,13 @@ speak stdio LSP (initialize response with capabilities), explicitly `run <id>`,
 and check again: the scripts should finish and check should succeed. Also probe
 multiple matching edits after failure and pausing the failed hook.
 
+Hook forms are per platform: on Linux, a `.ps1` file in `.discobox/hooks`
+must be skipped (absent from `ls`, no validation error), and `runs <id>`
+shows a `.sh` hook's exit code. `daemon --foreground` prints discovery
+validation errors that the auto-started daemon hides. Windows `.ps1`
+execution cannot run on a Linux box; `GOOS=windows go build ./cmd/discobox-hooks`
+is the most it gets here.
+
 Capture command output and exit codes. Use isolated sessions and temporary
 repositories so verification never runs the checkout's own hooks or modifies its
 session database. Remove temporary fixture directories after shutting down.
