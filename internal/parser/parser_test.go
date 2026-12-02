@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
@@ -25,6 +26,12 @@ func TestNormalizeID(t *testing.T) {
 		"v2-review-lint.sh":   "v2-review-lint",
 		"terraform.plan.bash": "terraform-plan",
 		"!!!.sh":              "",
+		"lint.ps1":            "lint",
+		"20-Go Check.PS1":     "go-check",
+		"open.cmd":            "open",
+		"open.BAT":            "open",
+		"desktop.yaml":        "desktop",
+		"vscode.yml":          "vscode",
 	}
 	for in, want := range tests {
 		if got := frontmatter.NormalizeID(in); got != want {
@@ -136,26 +143,9 @@ Review changed Go files.
 
 func TestDiscoverRulesSortingAndGlobalIgnore(t *testing.T) {
 	root := t.TempDir()
-	writeHook(t, root, "b.sh", `#!/bin/sh
-#---
-# name: B hook
-# type: session
-#---
-:
-`, 0o755)
-	writeHook(t, root, "a.sh", `#!/bin/sh
-#---
-# name: A hook
-# type: session
-#---
-:
-`, 0o755)
-	writeHook(t, root, ".hidden.sh", `#!/bin/sh
-#---
-# type: session
-#---
-:
-`, 0o755)
+	writePlatformHook(t, root, "b", "# name: B hook\n# type: session\n")
+	writePlatformHook(t, root, "a", "# name: A hook\n# type: session\n")
+	writePlatformHook(t, root, ".hidden", "# type: session\n")
 	if err := os.Mkdir(filepath.Join(root, HooksDirName, "nested"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -175,6 +165,95 @@ func TestDiscoverRulesSortingAndGlobalIgnore(t *testing.T) {
 	}
 	if strings.Join(disc.GlobalIgnore, ",") != "node_modules/**,dist/**" {
 		t.Fatalf("unexpected global ignore: %#v", disc.GlobalIgnore)
+	}
+}
+
+// Each platform reads only its own hook forms: a .ps1 file on Windows, and every
+// other file elsewhere. The other platform's files are skipped, not reported as
+// invalid, so a repository can keep lint.sh and lint.ps1 side by side.
+func TestDiscoverReadsOnlyThePlatformsHookForms(t *testing.T) {
+	root := t.TempDir()
+	writeHook(t, root, "lint.sh", `#!/bin/sh
+#---
+# name: Lint (sh)
+# type: file
+# pattern: "**/*.go"
+#---
+:
+`, 0o755)
+	writeHook(t, root, "lint.ps1", `#---
+# name: Lint (ps1)
+# type: file
+# pattern: "**/*.go"
+#---
+exit 0
+`, 0o644)
+	writeHook(t, root, "Session.PS1", `#---
+# type: session
+#---
+exit 0
+`, 0o644)
+	writeHook(t, root, "review.md", `---
+type: file
+engine: ai
+pattern: "**/*.go"
+---
+Review.
+`, 0o644)
+
+	for goos, want := range map[string][]string{
+		"windows": {"Session.PS1", "lint.ps1"},
+		"linux":   {"lint.sh", "review.md"},
+		"darwin":  {"lint.sh", "review.md"},
+	} {
+		t.Run(goos, func(t *testing.T) {
+			disc, err := discover(root, goos)
+			if err != nil {
+				t.Fatalf("discover returned error: %v", err)
+			}
+			var got []string
+			for _, h := range disc.Hooks {
+				got = append(got, filepath.Base(h.AbsPath))
+			}
+			sort.Strings(got)
+			if strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Fatalf("discovered %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// A Windows hook is a PowerShell script: it carries #--- front matter, needs no
+// shebang and no executable bit, and shares its ID with the Unix file of the
+// same name. Its form decides this, not the platform parsing it.
+func TestParsePowerShellHook(t *testing.T) {
+	root := t.TempDir()
+	script := writeHook(t, root, "go-check.ps1", "#---\r\n# name: Go tests\r\n# type: file\r\n# pattern: \"**/*.go\"\r\n#---\r\ngo test ./...\r\nexit $LASTEXITCODE\r\n", 0o644)
+	hook, err := ParseFile(root, script)
+	if err != nil {
+		t.Fatalf("ParseFile returned error: %v", err)
+	}
+	if hook.ID != "go-check" || hook.Name != "Go tests" || hook.Engine != hooks.HookEngineScript || hook.Pattern != "**/*.go" {
+		t.Fatalf("unexpected hook: %#v", hook)
+	}
+	if hook.HasShebang {
+		t.Fatalf("HasShebang = true for a file without one: %#v", hook)
+	}
+
+	lsp := writeHook(t, root, "gopls.ps1", `#---
+# type: file
+# engine: lsp
+# language_id: go
+# pattern: "**/*.go"
+#---
+gopls serve
+`, 0o644)
+	hook, err = ParseFile(root, lsp)
+	if err != nil {
+		t.Fatalf("ParseFile(lsp) returned error: %v", err)
+	}
+	if hook.ID != "gopls" || hook.Engine != hooks.HookEngineLSP {
+		t.Fatalf("unexpected lsp hook: %#v", hook)
 	}
 }
 
@@ -348,6 +427,17 @@ func TestValidationErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// writePlatformHook writes a hook named base in the running platform's form,
+// with the given #--- front matter lines: base.ps1 on Windows, an executable
+// base.sh with a shebang elsewhere.
+func writePlatformHook(t *testing.T, root, base, frontMatter string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return writeHook(t, root, base+".ps1", "#---\n"+frontMatter+"#---\nexit 0\n", 0o644)
+	}
+	return writeHook(t, root, base+".sh", "#!/bin/sh\n#---\n"+frontMatter+"#---\n:\n", 0o755)
 }
 
 func writeHook(t *testing.T, root, name, content string, mode os.FileMode) string {

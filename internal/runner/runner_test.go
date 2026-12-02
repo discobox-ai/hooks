@@ -58,14 +58,14 @@ func TestBuildEnvClearsInheritedIndexTreeOutsideAGate(t *testing.T) {
 }
 
 func TestRunSuccessCapturesCombinedOutputAndChangedFiles(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell script execution test is Unix-only")
-	}
 	repo := t.TempDir()
-	script := writeScript(t, repo, "hook.sh", `#!/bin/sh
+	script := writePlatformScript(t, repo, "hook", `#!/bin/sh
 printf 'cwd=%s\n' "$PWD"
 printf 'session=%s\n' "$DISCOBOX_SESSION_ID"
 printf 'stderr-line\n' >&2
+`, `[Console]::Out.WriteLine("cwd=" + (Get-Location).Path)
+[Console]::Out.WriteLine("session=" + $env:DISCOBOX_SESSION_ID)
+[Console]::Error.WriteLine("stderr-line")
 `)
 	res := Run(context.Background(), Request{
 		Hook:         HookDefinition{ID: "h1", Name: "Hook", Type: "file", Command: script},
@@ -73,7 +73,7 @@ printf 'stderr-line\n' >&2
 		RepoRoot:     repo,
 		RunID:        "r1",
 		ChangedFiles: []string{"main.go"},
-		Environ:      []string{"PATH=" + os.Getenv("PATH")},
+		Environ:      os.Environ(),
 	})
 
 	if !res.Success {
@@ -88,18 +88,17 @@ printf 'stderr-line\n' >&2
 }
 
 func TestRunFailureReturnsExitCodeAndOutput(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell script execution test is Unix-only")
-	}
 	repo := t.TempDir()
-	script := writeScript(t, repo, "fail.sh", `#!/bin/sh
+	script := writePlatformScript(t, repo, "fail", `#!/bin/sh
 echo before-failure
+exit 7
+`, `Write-Output before-failure
 exit 7
 `)
 	res := Run(context.Background(), Request{
 		Hook:     HookDefinition{ID: "h1", Type: "file", Command: script},
 		RepoRoot: repo,
-		Environ:  []string{"PATH=" + os.Getenv("PATH")},
+		Environ:  os.Environ(),
 	})
 
 	if res.Success {
@@ -118,6 +117,8 @@ exit 7
 
 func TestRunTimeoutKillsProcessGroup(t *testing.T) {
 	if runtime.GOOS == "windows" {
+		// On Windows a timeout kills powershell.exe but not what it started
+		// (#23), so the late child here would survive.
 		t.Skip("process group timeout test is Unix-only")
 	}
 	repo := t.TempDir()
@@ -178,4 +179,15 @@ func writeScript(t *testing.T, dir, name, contents string) string {
 		t.Fatalf("write script: %v", err)
 	}
 	return path
+}
+
+// writePlatformScript writes a hook script named base in the running platform's
+// hook form: base.ps1 with the PowerShell body on Windows, an executable base.sh
+// with the shell body (shebang included) elsewhere.
+func writePlatformScript(t *testing.T, dir, base, sh, ps1 string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return writeScript(t, dir, base+".ps1", ps1)
+	}
+	return writeScript(t, dir, base+".sh", sh)
 }

@@ -5,9 +5,13 @@ only package that should spawn user hook processes.
 
 ## Responsibilities
 
-- Execute script hooks from the Git root.
+- Execute script hooks from the Git root, started as `hooklaunch.Command`
+  says: by path on Unix, where the kernel honors the shebang, and through
+  Windows PowerShell for a `.ps1` hook on Windows.
 - Apply timeouts and cancellation.
-- Kill the full process group on Unix when a run is canceled or times out.
+- Kill the full process group on Unix when a run is canceled or times out. On
+  Windows only the direct child (`powershell.exe` for a `.ps1` hook) is killed
+  today; what it started survives (#23).
 - Stream combined stdout/stderr output to the caller-supplied writer while
   retaining an in-memory summary.
 - Build the stable `DISCOBOX_` environment contract.

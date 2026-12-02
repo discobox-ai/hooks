@@ -30,42 +30,44 @@ import (
 	"github.com/discobox-ai/x/shorttmp"
 )
 
-// requireExecutableHooks skips a test that needs a hook to actually run.
-//
-// The runner execs a hook file directly (see runner.Run), which is what lets a
-// hook be any executable rather than a shell script specifically. Windows has
-// no shebang handling, so a `#!/bin/sh` hook cannot start there at all and the
-// run these tests wait on never succeeds. The daemon itself, its socket API,
-// and everything up to the exec are covered on Windows by the tests around
-// these.
-func requireExecutableHooks(t *testing.T) {
+// writeTestHook writes the hook file base in dir in the running platform's
+// hook form and returns its path: an executable base.sh whose body is sh on
+// Unix, base.ps1 whose body is ps1 on Windows (parser/DESIGN.md, Hook File
+// Shapes). A non-empty frontMatter holds "# key: value" lines and is wrapped in
+// #--- delimiters, after the shebang on Unix.
+func writeTestHook(t *testing.T, dir, base, frontMatter, sh, ps1 string) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("hook scripts are exec'd directly and Windows honors no shebang; the hook body here is /bin/sh")
+	block := ""
+	if frontMatter != "" {
+		block = "#---\n" + frontMatter + "#---\n"
 	}
+	name, content := base+".sh", "#!/bin/sh\n"+block+sh
+	if runtime.GOOS == "windows" {
+		name, content = base+".ps1", block+ps1
+	}
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		t.Fatalf("write hook %s: %v", name, err)
+	}
+	return path
 }
 
 func TestRunSocketAPI(t *testing.T) {
-	requireExecutableHooks(t)
 	repo := t.TempDir()
 	hooksDir := filepath.Join(repo, ".discobox", "hooks")
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	hookPath := filepath.Join(hooksDir, "echo.sh")
-	hookScript := `#!/bin/sh
-#---
-# name: Echo
-# type: file
-# pattern: "*.txt"
-#---
-echo "hook=$DISCOBOX_HOOK_ID"
+	writeTestHook(t, hooksDir, "echo", "# name: Echo\n# type: file\n# pattern: \"*.txt\"\n", `echo "hook=$DISCOBOX_HOOK_ID"
 echo "run=$DISCOBOX_HOOK_RUN_ID"
 echo "changed=$DISCOBOX_CHANGED_FILES"
-`
-	if err := os.WriteFile(hookPath, []byte(hookScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+`, `Write-Output "hook=$env:DISCOBOX_HOOK_ID"
+Write-Output "run=$env:DISCOBOX_HOOK_RUN_ID"
+Write-Output "changed=$env:DISCOBOX_CHANGED_FILES"
+`)
 
 	stateDir := t.TempDir()
 	socketPath := filepath.Join(shorttmp.Dir(t), fmt.Sprintf("discobox-hooks-test-%d.sock", time.Now().UnixNano()))
@@ -279,23 +281,12 @@ func TestLSPFileChangesIncludeWorkspaceMetadata(t *testing.T) {
 }
 
 func TestSessionHooksRunOnlyWhenRequested(t *testing.T) {
-	requireExecutableHooks(t)
 	repo := t.TempDir()
 	hooksDir := filepath.Join(repo, ".discobox", "hooks")
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	hookPath := filepath.Join(hooksDir, "session.sh")
-	hookScript := `#!/bin/sh
-#---
-# name: Session
-# type: session
-#---
-echo session
-`
-	if err := os.WriteFile(hookPath, []byte(hookScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeTestHook(t, hooksDir, "session", "# name: Session\n# type: session\n", "echo session\n", "Write-Output session\n")
 
 	stateDir := t.TempDir()
 	socketPath := filepath.Join(shorttmp.Dir(t), fmt.Sprintf("discobox-hooks-session-test-%d.sock", time.Now().UnixNano()))
@@ -359,10 +350,7 @@ func newPhaseRuntime(ctx context.Context, t *testing.T) (*runtimeState, *hooksto
 	t.Helper()
 	repo := t.TempDir()
 	gitTestCommand(t, repo, "init")
-	hookPath := filepath.Join(t.TempDir(), "review.sh")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	hookPath := writeTestHook(t, t.TempDir(), "review", "", "exit 0\n", "exit 0\n")
 	hook := hooks.Hook{ID: "review", Name: "Review", Type: hooks.HookTypeFile, Engine: hooks.HookEngineScript, Phase: "review", Pattern: "*.go", AbsPath: hookPath, HasShebang: true, Executable: true}
 
 	dbPath := filepath.Join(t.TempDir(), "hooks.db")
@@ -418,7 +406,6 @@ func TestRunRequestQueuesChangesHeldForQuietPeriod(t *testing.T) {
 }
 
 func TestPhaseReleaseQueuesChangesHeldForQuietPeriod(t *testing.T) {
-	requireExecutableHooks(t)
 	ctx := context.Background()
 	r, st, mgr := newPhaseRuntime(ctx, t)
 
@@ -507,7 +494,6 @@ func TestRunRequestFlushWaitIsBounded(t *testing.T) {
 }
 
 func TestPhaseReleaseWaitsForFlushInProgress(t *testing.T) {
-	requireExecutableHooks(t)
 	ctx := context.Background()
 	r, st, mgr := newPhaseRuntime(ctx, t)
 
@@ -544,13 +530,7 @@ func TestPhaseReleaseWaitsForFlushInProgress(t *testing.T) {
 func TestFailedPhaseRunDoesNotKeepPhaseActiveForLaterChanges(t *testing.T) {
 	ctx := context.Background()
 	repo := t.TempDir()
-	hookPath := filepath.Join(repo, "review.sh")
-	hookScript := `#!/bin/sh
-exit 1
-`
-	if err := os.WriteFile(hookPath, []byte(hookScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	hookPath := writeTestHook(t, repo, "review", "", "exit 1\n", "exit 1\n")
 	hook := hooks.Hook{ID: "review", Name: "Review", Type: hooks.HookTypeFile, Engine: hooks.HookEngineScript, Phase: "review", Pattern: "*.go", AbsPath: hookPath, HasShebang: true, Executable: true}
 
 	dbPath := filepath.Join(t.TempDir(), "hooks.db")
@@ -648,7 +628,9 @@ func TestDrainAvailableHonorsMaxParallelHooks(t *testing.T) {
 	if len(pending) != 1 {
 		t.Fatalf("expected one queued hook while two run, got %#v", pending)
 	}
-	waitForCondition(t, 3*time.Second, func() bool {
+	// Generous on purpose: this checks the parallelism bound, not speed, and on
+	// Windows each hook is a cold powershell.exe start.
+	waitForCondition(t, 15*time.Second, func() bool {
 		statuses, err := st.ListStatus(ctx)
 		if err != nil {
 			return false
@@ -693,18 +675,7 @@ func TestRunReloadsHooksWhenConfigDirectoryAppears(t *testing.T) {
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	hookPath := filepath.Join(hooksDir, "reload.sh")
-	hookScript := `#!/bin/sh
-#---
-# name: Reload
-# type: file
-# pattern: "*.txt"
-#---
-echo reload
-`
-	if err := os.WriteFile(hookPath, []byte(hookScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeTestHook(t, hooksDir, "reload", "# name: Reload\n# type: file\n# pattern: \"*.txt\"\n", "echo reload\n", "Write-Output reload\n")
 
 	var hooksResp HooksResponse
 	deadline := time.Now().Add(5 * time.Second)
@@ -759,20 +730,7 @@ func TestRunReconcilesStaleRunningHookOnStartup(t *testing.T) {
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	hookPath := filepath.Join(hooksDir, "review.sh")
-	hookScript := `#!/bin/sh
-#---
-# name: Review
-# type: file
-# engine: script
-# phase: review
-# pattern: "*.go"
-#---
-echo review
-`
-	if err := os.WriteFile(hookPath, []byte(hookScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeTestHook(t, hooksDir, "review", "# name: Review\n# type: file\n# engine: script\n# phase: review\n# pattern: \"*.go\"\n", "echo review\n", "Write-Output review\n")
 
 	dbPath := filepath.Join(t.TempDir(), "hooks.db")
 	st, err := hookstore.Open(context.Background(), hookstore.Options{Path: dbPath})
@@ -1471,12 +1429,8 @@ func hookStatusByID(ctx context.Context, t *testing.T, st *hookstore.Store, hook
 
 func testScriptHook(t *testing.T, repo, id string) hooks.Hook {
 	t.Helper()
-	requireExecutableHooks(t)
-	path := filepath.Join(repo, id+".sh")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nsleep 0.2\n"), 0o755); err != nil {
-		t.Fatalf("write hook script %s: %v", id, err)
-	}
-	return hooks.Hook{ID: id, Name: id, Type: hooks.HookTypeFile, Engine: hooks.HookEngineScript, Pattern: "*.go", AbsPath: path, RelPath: id + ".sh", HasShebang: true, Executable: true}
+	path := writeTestHook(t, repo, id, "", "sleep 0.2\n", "Start-Sleep -Milliseconds 200\n")
+	return hooks.Hook{ID: id, Name: id, Type: hooks.HookTypeFile, Engine: hooks.HookEngineScript, Pattern: "*.go", AbsPath: path, RelPath: filepath.Base(path), HasShebang: runtime.GOOS != "windows", Executable: true}
 }
 
 func waitForCondition(t *testing.T, timeout time.Duration, fn func() bool) {
