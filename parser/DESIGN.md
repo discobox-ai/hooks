@@ -18,9 +18,16 @@ Rules:
 - Ignore directories.
 - Ignore hidden files whose base name starts with `.`.
 - Ignore the global hook ignore file, if present at `.discobox/hooks/ignore`.
+- Read only the running platform's hook forms (ADR 26-11-25-832). On Windows a
+  hook is a file with a Windows extension, for now only `.ps1`; every other
+  file is ignored there, `.sh` hooks and `engine: ai` prompt files included. On
+  every other platform `.ps1` files are ignored and the rest are read. A file of
+  the other platform's form is skipped like a hidden file: it is not a
+  validation error and does not appear in status. `hooklaunch.IsPlatformForm`
+  owns the set; extensions compare without case.
 - Derive hook IDs from filenames after removing common hook extensions and any
   leading numeric order prefix such as `90-`; `90-review-lint.sh` becomes
-  `review-lint`.
+  `review-lint`, and `lint.sh` and `lint.ps1` share the ID `lint`.
 - Sort discovered hooks deterministically by name, then ID.
 - Return validation errors with the hook path and field name when possible.
 
@@ -37,6 +44,25 @@ Script hooks are executable files with a shebang, front matter, and command body
 #---
 go test ./...
 ```
+
+A repository that wants a hook on both Unix and Windows keeps two files, such
+as `go-check.sh` and `go-check.ps1`. A Windows hook is a PowerShell script with
+the same `#---` front matter and no shebang:
+
+```powershell
+#---
+# name: Go tests
+# type: file
+# pattern: "**/*.go"
+#---
+go test ./...
+exit $LASTEXITCODE
+```
+
+Windows PowerShell 5.1 does not stop a script when a native command fails, and
+`-File` exits with the value of an explicit `exit` (or 1 after a terminating
+error). A `.ps1` hook therefore ends with `exit $LASTEXITCODE`, or its own
+`exit`, so its exit status reflects the command it ran.
 
 Prompt-style files may be parsed for compatibility, but native AI execution is
 not part of the initial runner. If accepted, the parser should preserve the body
@@ -74,7 +100,9 @@ The forms `frontmatter` supports, all Discobot-compatible:
 - shell/comment: `#---`
 - slash/comment: `//---`
 
-For script files, allow a shebang before the opening delimiter. Metadata lines
+For script files, allow a shebang before the opening delimiter. A `.ps1` hook
+has none: `#` starts a PowerShell comment, so the `#---` form needs no change
+there, and `frontmatter` normalizes CRLF line endings. Metadata lines
 inside commented front matter may start with the same comment prefix:
 
 ```bash
@@ -98,8 +126,9 @@ pattern: "**/*.go"
 ```
 
 The body starts after the closing delimiter. For script hooks, the body remains
-in the original file and is executed by path; the parser does not need to return
-script body contents. For prompt-style hooks, body text is returned as `Prompt`.
+in the original file and is started as `hooklaunch.Command` says (by path, or
+through Windows PowerShell for a `.ps1` file); the parser does not need to
+return script body contents. For prompt-style hooks, body text is returned as `Prompt`.
 
 ## Metadata Fields
 
@@ -180,15 +209,24 @@ session selection are daemon/CLI design concerns.
 
 Default engine. Script hooks must have:
 
-- a shebang as the first line
-- executable bit on Unix
+- a shebang as the first line, unless the file is a `.ps1` hook
+- executable bit on Unix, unless the file is a `.ps1` hook
 - valid front matter
 
-The runner executes the file by path from the Git root.
+What the file needs is decided by its form, not by the platform parsing it. The
+runner starts the file from the Git root: on Unix it execs it by path and the
+kernel honors the shebang; on Windows it starts a `.ps1` hook with Windows
+PowerShell at `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe
+-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <hook>`
+(`hooklaunch`).
 
 ### `lsp`
 
-LSP hooks are executable scripts that start a language server over stdio. They
+LSP hooks are scripts that start a language server over stdio. They follow the
+script engine's shebang and executable-bit rules, `.ps1` hooks included. A
+`.ps1` LSP hook should start its server with PowerShell's own stdin and stdout
+(`Start-Process -NoNewWindow -Wait`), so the LSP stream is not re-encoded on
+its way through the script. They
 must use `type: file`, declare a `pattern`, and set `language_id`. The daemon
 starts the script as a long-lived language server client session and sends
 matching file changes through LSP notifications. Diagnostics are persisted as
@@ -214,8 +252,13 @@ claim unknown built-ins without a registered implementation.
 Hook IDs are stable and filename-derived:
 
 1. Take the base filename.
-2. Remove the final extension for common script/text suffixes such as `.sh`,
-   `.bash`, `.py`, `.js`, `.ts`, `.md`, and `.txt`.
+2. Remove the final extension if it is one `frontmatter` knows: `.sh`,
+   `.bash`, `.zsh`, `.fish`, `.ps1`, `.cmd`, `.bat`, `.py`, `.rb`, `.pl`,
+   `.js`, `.mjs`, `.cjs`, `.ts`, `.md`, `.markdown`, `.txt`, `.yaml`, and
+   `.yml`. `.ps1` is there so `lint.sh` and `lint.ps1` share an ID; `.cmd`,
+   `.bat`, `.yaml` and `.yml` arrived with the same `discobox-ai/x` revision
+   (2026-11-18), so a hook file named `lint.yaml` has the ID `lint`, not
+   `lint-yaml`.
 3. Lowercase.
 4. Replace non-alphanumeric runs with `-`.
 5. Trim leading/trailing `-`.
@@ -228,6 +271,7 @@ Examples:
 | `go-check.sh` | `go-check` |
 | `01 Review Go.md` | `01-review-go` |
 | `terraform.plan.bash` | `terraform-plan` |
+| `go-check.ps1` | `go-check` |
 
 Paths stored in hook definitions should include both:
 
@@ -271,9 +315,10 @@ Fail discovery for a hook file when:
 - `engine` is unsupported
 - `type: file` lacks `pattern`
 - `phase` is non-empty and not `review`
-- `engine: script` lacks a shebang
-- `engine: script` is not executable on Unix
+- `engine: script` or `engine: lsp` lacks a shebang, except a `.ps1` hook
+- `engine: script` or `engine: lsp` is not executable on Unix, except a `.ps1`
+  hook
 - the filename cannot produce a stable ID
 
 Do not fail discovery merely because no hooks directory exists; return an empty
-hook list.
+hook list. Do not fail it for a file of another platform's form either; skip it.

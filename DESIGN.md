@@ -63,6 +63,7 @@ the same session do not share daemon state.
 | [`parser`](parser/DESIGN.md) | Hook file format, front matter parsing, discovery, validation, and metadata normalization. |
 | [`matcher`](matcher/DESIGN.md) | Git-ignore filtering, glob matching, and changed-file-to-hook mapping. |
 | [`watcher`](watcher/DESIGN.md) | Stable filesystem change detection from the Git root. |
+| [`hooklaunch`](hooklaunch/DESIGN.md) | Each platform's hook file forms, and the program and arguments that start a hook file. |
 | [`runner`](runner/DESIGN.md) | Single hook process execution, environment construction, timeout, and output capture. |
 | [`processhelper`](processhelper/DESIGN.md) | Reusable self-reexec stdio helper for tying child process trees to parent liveness. |
 | [`store`](store/DESIGN.md) | GORM-backed session persistence, migrations, statuses, queue, and run history. |

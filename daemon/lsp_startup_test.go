@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +65,6 @@ func TestLSPStartupServer(t *testing.T) {
 }
 
 func TestLSPStartupFailureSettlesAndExplicitRetryRecovers(t *testing.T) {
-	requireExecutableHooks(t)
 	for _, explicit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("explicit=%t", explicit), func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -76,7 +76,11 @@ func TestLSPStartupFailureSettlesAndExplicitRetryRecovers(t *testing.T) {
 			}
 			defer st.Close()
 			// A nonexistent command exercises failure before initialization can block.
-			hook := hooks.Hook{ID: "lsp", Name: "LSP", Engine: hooks.HookEngineLSP, Type: hooks.HookTypeFile, Pattern: "**/*.go", RelPath: ".discobox/hooks/server", AbsPath: filepath.Join(repo, "server"), LanguageID: "go"}
+			serverName := "server"
+			if runtime.GOOS == "windows" {
+				serverName = "server.ps1"
+			}
+			hook := hooks.Hook{ID: "lsp", Name: "LSP", Engine: hooks.HookEngineLSP, Type: hooks.HookTypeFile, Pattern: "**/*.go", RelPath: ".discobox/hooks/" + serverName, AbsPath: filepath.Join(repo, serverName), LanguageID: "go"}
 			shell := hooks.Hook{ID: "shell", Type: hooks.HookTypeFile, Engine: hooks.HookEngineScript, Pattern: "**/*.go"}
 			if err := st.RefreshDefinitions(ctx, []hooks.Hook{hook, shell}); err != nil {
 				t.Fatal(err)
@@ -96,7 +100,8 @@ func TestLSPStartupFailureSettlesAndExplicitRetryRecovers(t *testing.T) {
 			}
 			await := func(want models.Status) string {
 				t.Helper()
-				deadline := time.Now().Add(5 * time.Second)
+				// Generous: on Windows the server starts through powershell.exe.
+				deadline := time.Now().Add(15 * time.Second)
 				for time.Now().Before(deadline) {
 					rows, err := st.ListStatus(ctx)
 					if err != nil {
@@ -162,6 +167,14 @@ func TestLSPStartupFailureSettlesAndExplicitRetryRecovers(t *testing.T) {
 				t.Fatal(err)
 			}
 			script := "#!/bin/sh\nHOOKS_TEST_LSP_SERVER=1 exec '" + strings.ReplaceAll(exe, "'", "'\\''") + "' -test.run '^TestLSPStartupServer$'\n"
+			if runtime.GOOS == "windows" {
+				// Start-Process -NoNewWindow hands the server PowerShell's own
+				// stdin and stdout, so the LSP stream is not re-encoded on its way
+				// through the script.
+				script = "$env:HOOKS_TEST_LSP_SERVER = '1'\n" +
+					"$p = Start-Process -FilePath '" + strings.ReplaceAll(exe, "'", "''") + "' -ArgumentList '-test.run','^TestLSPStartupServer$' -NoNewWindow -Wait -PassThru\n" +
+					"exit $p.ExitCode\n"
+			}
 			if err := os.WriteFile(hook.AbsPath, []byte(script), 0755); err != nil {
 				t.Fatal(err)
 			}

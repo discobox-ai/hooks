@@ -4,7 +4,7 @@ go 1.26.1
 
 require (
 	github.com/bmatcuk/doublestar/v4 v4.10.0
-	github.com/discobox-ai/x v0.0.0-20260826224013-0a7af8e05045
+	github.com/discobox-ai/x v0.0.0-20261118155110-679a6f41f8d1
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-faster/errors v0.7.1
 	github.com/go-faster/jx v1.2.0
