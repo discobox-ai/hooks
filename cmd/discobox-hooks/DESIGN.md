@@ -68,7 +68,8 @@ Initial command surface:
 - `output [all|hook-id ...]`: print captured output for each selected hook's
   latest run. With no arguments or `all`, expand to every discovered hook;
   multiple hooks are formatted with per-hook headers.
-- `runs [hook-id]`: list hook run history through the daemon API.
+- `runs [hook-id]`: list hook run history through the daemon API; TRIGGER says
+  whether a run came from the hook queue or a Git commit's pre-commit gate.
 - `changes`: list observed file changes and captured diff metadata through the
   daemon API.
 - `snapshots`: list workspace snapshots through the daemon API.
@@ -79,7 +80,27 @@ Initial command surface:
   their cause without switching to JSON output.
 - `events --list-types`: print every known audit event type and its description
   without contacting the daemon.
-- `install-pre-commit`: install Git pre-commit integration when implemented.
+- `pre-commit [--timeout D]`: run the pre-commit hooks for the commit being
+  made through the session daemon and wait (root `DESIGN.md` § Pre-Commit
+  Integration). It reads the staged paths (`git diff --cached --name-status`)
+  and the index tree (`git write-tree`) in the hook's environment, so under
+  `commit -a` they come from Git's temporary index, and warns about staged paths
+  with unstaged edits. It posts them to `/pre-commit` under a gate ID it
+  chooses, so when the connection drops it repeats the request and reattaches
+  to the same gate (up to five failures in a row; never under `--no-start` when
+  the daemon is gone). Past its deadline it waits once more, briefly, so a
+  timed-out gate reports which hook it stopped. It prints each failed hook's
+  output the way `check` does, and exits non-zero when a hook fails, the gate
+  times out (default 10 minutes), or the daemon cannot be reached or started.
+- `install-pre-commit`: write the Git pre-commit hook at `git rev-parse
+  --git-path hooks/pre-commit` (following `core.hooksPath`; it says so when
+  that is inside the work tree). The hook is a marked POSIX `sh` script that
+  runs the absolute executable path recorded at install time, falls back to
+  `discobox-hooks` on `PATH`, and otherwise fails naming `--no-verify`. An
+  existing hook without the marker is refused and left alone, and the error
+  gives the line to add to it: `discobox-hooks pre-commit || exit $?`.
+  Reinstalling rewrites our own hook.
+- `uninstall-pre-commit`: remove the hook only if it carries our marker.
 
 ## Daemon Replacement
 
@@ -109,7 +130,10 @@ Use a conservative detach strategy:
 
 1. Acquire the session startup lock.
 2. Recheck socket readiness.
-3. Start the daemon process with explicit session arguments.
+3. Start the daemon process with explicit session arguments and the CLI's
+   environment minus the repository-local variables Git exports into hooks
+   (`git rev-parse --local-env-vars`, such as `GIT_INDEX_FILE` and `GIT_DIR`),
+   so a daemon started by a commit does not keep using its temporary index.
 4. Wait for a readiness response with timeout.
 5. Release lock.
 

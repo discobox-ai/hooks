@@ -56,8 +56,8 @@ Start small and split only when code pressure justifies it:
 
 ## Phase 2 Scope
 
-- Explicit pre-commit installation command.
-- Generated pre-commit hook that calls the CLI/daemon.
+- Explicit pre-commit installation command, and a generated pre-commit hook
+  that calls the CLI/daemon: done; see `DESIGN.md` § Pre-Commit Integration.
 - Claude Code and Codex script-hook examples.
 - Output tailing/streaming over the socket API.
 - Stronger Git ignore implementation if initial watcher filtering is not
@@ -70,8 +70,6 @@ Start small and split only when code pressure justifies it:
 
 - Whether continuous writes use only a quiet-period debounce or also a maximum
   batch window.
-- How pre-commit should select a session when more than one session exists for a
-  repository.
 - Whether `engine: ai` should be rejected, ignored, or treated as a validation
   warning before native AI execution exists.
 - Whether failed queued hooks should automatically retry on any later matching

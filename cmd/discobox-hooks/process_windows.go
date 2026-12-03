@@ -51,6 +51,6 @@ func startDetachedDaemon(ctx context.Context, paths sessionPaths) error {
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 	cmd.Stdin = nil
-	cmd.Env = append(os.Environ(), "DISCOBOX_SESSION_ID="+paths.SessionID)
+	cmd.Env = daemonEnviron(os.Environ(), paths.SessionID)
 	return cmd.Start()
 }

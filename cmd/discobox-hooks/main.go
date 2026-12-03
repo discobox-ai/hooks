@@ -120,6 +120,9 @@ func newRootCommand(opts cliOptions) *cobra.Command {
 	cmd.AddCommand(a.newLSPCommand())
 	cmd.AddCommand(a.newSnapshotsCommand())
 	cmd.AddCommand(a.newQueueCommand())
+	cmd.AddCommand(a.newPreCommitCommand())
+	cmd.AddCommand(a.newInstallPreCommitCommand())
+	cmd.AddCommand(a.newUninstallPreCommitCommand())
 	return cmd
 }
 
@@ -1032,11 +1035,20 @@ func (a *app) writeRuns(cmd *cobra.Command, runs []client.Run) error {
 	}
 	runs = sortByCreatedAtAsc(runs, func(run client.Run) time.Time { return run.StartedAt }, func(run client.Run) string { return run.ID })
 	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tHOOK\tSTATUS\tEXIT\tSTARTED\tFINISHED\tFILES\tCHANGES\tERROR")
+	fmt.Fprintln(tw, "ID\tHOOK\tSTATUS\tEXIT\tTRIGGER\tSTARTED\tFINISHED\tFILES\tCHANGES\tERROR")
 	for _, run := range runs {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%d\t%d\t%s\n", run.ID, run.HookID, run.Status, run.ExitCode, formatEventTime(run.StartedAt), formatOptionalTime(run.FinishedAt), len(run.ChangedFiles), len(run.ChangeIDs), run.Error)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%s\n", run.ID, run.HookID, run.Status, run.ExitCode, runTrigger(run), formatEventTime(run.StartedAt), formatOptionalTime(run.FinishedAt), len(run.ChangedFiles), len(run.ChangeIDs), run.Error)
 	}
 	return tw.Flush()
+}
+
+// runTrigger names what started a run: the hook queue, or a Git commit's
+// pre-commit gate.
+func runTrigger(run client.Run) string {
+	if run.Trigger == "" {
+		return "queue"
+	}
+	return run.Trigger
 }
 
 func (a *app) writeObservedChanges(cmd *cobra.Command, changes []client.ObservedFileChange) error {
@@ -2110,6 +2122,43 @@ func ensureDaemon(ctx context.Context, c *client.Client, paths sessionPaths) err
 		time.Sleep(100 * time.Millisecond)
 	}
 	return fmt.Errorf("daemon did not become ready at %s: %w", paths.Socket, err)
+}
+
+// gitLocalEnvVars are the repository-local variables Git can export into a
+// hook's environment, as listed by git rev-parse --local-env-vars.
+var gitLocalEnvVars = map[string]bool{
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
+	"GIT_CONFIG":                       true,
+	"GIT_CONFIG_PARAMETERS":            true,
+	"GIT_CONFIG_COUNT":                 true,
+	"GIT_OBJECT_DIRECTORY":             true,
+	"GIT_DIR":                          true,
+	"GIT_WORK_TREE":                    true,
+	"GIT_IMPLICIT_WORK_TREE":           true,
+	"GIT_GRAFT_FILE":                   true,
+	"GIT_INDEX_FILE":                   true,
+	"GIT_NO_REPLACE_OBJECTS":           true,
+	"GIT_REPLACE_REF_BASE":             true,
+	"GIT_PREFIX":                       true,
+	"GIT_SHALLOW_FILE":                 true,
+	"GIT_COMMON_DIR":                   true,
+}
+
+// daemonEnviron is the environment for a daemon this CLI starts: its own,
+// without the variables Git exports into hooks. A daemon started from a Git
+// hook outlives the commit, and would otherwise run its Git calls and hooks
+// against that commit's temporary index. Git's numbered GIT_CONFIG_KEY_<n> /
+// GIT_CONFIG_VALUE_<n> pairs go with GIT_CONFIG_COUNT.
+func daemonEnviron(environ []string, sessionID string) []string {
+	out := make([]string, 0, len(environ)+1)
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if gitLocalEnvVars[name] || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_") || name == "DISCOBOX_SESSION_ID" {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "DISCOBOX_SESSION_ID="+sessionID)
 }
 
 // daemonNeedsReplacing reports whether this client should replace the running
