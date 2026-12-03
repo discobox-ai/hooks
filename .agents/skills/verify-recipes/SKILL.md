@@ -9,9 +9,10 @@ Use a temporary Git repository (`git init`) containing executable hooks in
 directories outside that repository. Run every CLI command with the same
 `--repo-root <repo> --session-id <unique-id>` arguments and XDG environment.
 The CLI starts its daemon automatically. Always finish with `daemon shutdown`.
-Keep XDG_RUNTIME_DIR short (e.g. under `/dev/shm`): the socket path below it
-must fit AF_UNIX's 108 bytes, and a scratchpad path is too long. The CLI then
-says only that the daemon "did not become ready".
+Keep XDG_RUNTIME_DIR short (for example, under `/dev/shm`). The complete
+socket path must fit the platform limit (107 bytes on Linux). The CLI rejects
+an overlong path before starting a daemon and suggests a shorter
+XDG_RUNTIME_DIR.
 
 The repository's own `.discobox/hooks` run `go tool task` targets, and
 `check` needs actionlint from the flake. To drive the `review` phase, start the

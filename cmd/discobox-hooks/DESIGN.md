@@ -22,11 +22,37 @@ The CLI keeps hook configuration and runtime state separate:
 
 - configuration is repository-local at `$GIT_ROOT/.discobox/hooks`
 - durable session state is under `$XDG_STATE_HOME/discobox/session/<session>/hooks/<repo-key>/`
-- socket, lock, and runtime metadata are under `$XDG_RUNTIME_DIR/discobox/session/<session>/hooks/<repo-key>/`
+- socket, lock, runtime metadata, and the daemon's `tmp` directory are under `$XDG_RUNTIME_DIR/discobox/hooks/<runtime-key>/`
 
-If `XDG_STATE_HOME` is unset, use `~/.local/state`. If `XDG_RUNTIME_DIR` is
-unset, use a `run` directory under the state root. Never place the session DB,
-socket, lock, or hook output under the repository's `.discobox/hooks` directory.
+If `XDG_STATE_HOME` is unset, use the platform's state home (`~/.local/state`,
+or `%LOCALAPPDATA%` on Windows). If `XDG_RUNTIME_DIR` is unset, use a `run`
+directory under the state root. Never place the session DB, socket, lock, or
+hook output under the repository's `.discobox/hooks` directory.
+
+`<runtime-key>` is the first 16 hex digits of the SHA-256 of the session
+component (the session ID after path sanitizing, the same string that names the
+state directory), a NUL byte, and the cleaned repository root (ADR
+26-11-24-740). It keeps the layout after the runtime home at a fixed 44 bytes,
+so the socket fits in `sockaddr_un` under an ordinary home directory, and two
+session IDs that share a database share a runtime directory and so a daemon.
+
+The CLI checks the socket path against the platform's limit (107 bytes on Linux
+and Windows, 103 on macOS and the BSDs, `daemon.SocketPathLimit`) as soon as it
+computes the paths, before it connects or starts anything. An overlong path
+fails the command with the path, its length, the limit, and the advice to set
+`XDG_RUNTIME_DIR` to a shorter directory. The daemon repeats the check before
+it creates or listens on anything.
+
+## Legacy Runtime Directory
+
+Builds before the digest-keyed layout put the runtime directory at
+`<runtime-home>/discobox/session/<session>/hooks/<repo-key>/`. Under the startup
+lock, before it starts a daemon, the CLI shuts down a daemon still answering on
+that legacy socket (when its path fits the limit) and terminates a live PID
+recorded in the legacy `runtime.json`, so two daemons never share the session
+database across an upgrade. The legacy directory is left on disk. An older
+client binary run after an upgrade still uses the legacy path and can start a
+second daemon; that mixed-build exposure is accepted. The [runtime directory ADR](../../docs/adr/26-11-24-740-a-sessions-runtime-files-live-in-one-short-directory-keyed-by-a-digest.md#deferred) records when to revisit the legacy probe.
 
 ## Startup Flow
 

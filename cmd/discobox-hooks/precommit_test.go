@@ -216,6 +216,28 @@ func TestInstallPreCommitFollowsCoreHooksPath(t *testing.T) {
 	}
 }
 
+func TestManagePreCommitHookWithOverlongRuntimePath(t *testing.T) {
+	repo := t.TempDir()
+	initTestRepo(t, repo)
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), strings.Repeat("r", 120)))
+	hook := filepath.Join(repo, ".git", "hooks", "pre-commit")
+	var out bytes.Buffer
+	opts := cliOptions{stdout: &out, stderr: &out}
+	if code := run(t.Context(), []string{"--repo-root", repo, "install-pre-commit"}, opts); code != 0 {
+		t.Fatalf("install-pre-commit exited %d: %s", code, out.String())
+	}
+	if _, err := os.Stat(hook); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := run(t.Context(), []string{"--repo-root", repo, "uninstall-pre-commit"}, opts); code != 0 {
+		t.Fatalf("uninstall-pre-commit exited %d: %s", code, out.String())
+	}
+	if _, err := os.Stat(hook); !os.IsNotExist(err) {
+		t.Fatalf("pre-commit hook should be removed, stat error = %v", err)
+	}
+}
+
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
