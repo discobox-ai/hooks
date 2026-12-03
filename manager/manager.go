@@ -132,6 +132,24 @@ func (m *Manager) SetHookRunning(hookID string, running bool) {
 	}
 }
 
+// TryAcquireHook marks hookID running and reports true when it has no run in
+// flight; otherwise it changes nothing and reports false. Release it with
+// SetHookRunning(hookID, false). It is how the queue and the pre-commit gate
+// keep one hook from running twice at once.
+func (m *Manager) TryAcquireHook(hookID string) bool {
+	if hookID == "" {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.runningByID[hookID] > 0 {
+		return false
+	}
+	m.runningHook++
+	m.runningByID[hookID]++
+	return true
+}
+
 // RunningHookIDs returns hook IDs that currently have an in-flight run.
 func (m *Manager) RunningHookIDs() []string {
 	m.mu.Lock()

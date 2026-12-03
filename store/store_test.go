@@ -1071,3 +1071,91 @@ func assertPanics(t *testing.T, fn func()) {
 	}()
 	fn()
 }
+
+func TestPreCommitRunLeavesTheQueueAlone(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(ctx, t)
+	defs := []hooks.Hook{
+		{ID: "gate", Name: "Gate", Type: hooks.HookTypePreCommit, Engine: hooks.HookEngineScript},
+		{ID: "file", Name: "File", Type: hooks.HookTypeFile, Engine: hooks.HookEngineScript, Pattern: "*.go"},
+	}
+	if err := s.RefreshDefinitions(ctx, defs); err != nil {
+		t.Fatal(err)
+	}
+	// Both hooks have queued work: the gate's own queued item (from a run
+	// request) must survive its gate run, and the file hook must not be
+	// blocked by the gate's failure.
+	if err := s.Enqueue(ctx, []string{"gate", "file"}, []models.ChangedFile{{Path: "queued.go", Kind: watcher.Modified}}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.MarkPreCommitRunning(ctx, "gate", []models.ChangedFile{{Path: "staged.go", Kind: watcher.Modified}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Trigger != models.RunTriggerPreCommit || changedFilePaths(run.ChangedFiles) != "staged.go" {
+		t.Fatalf("gate run = %#v", run)
+	}
+	if err := s.FinishPreCommitRun(ctx, run.ID, models.RunResult{Status: models.StatusFailure, ExitCode: 1, Error: "lint failed"}); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := s.ListPending(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 2 {
+		t.Fatalf("pending = %#v, want both queued items kept", pending)
+	}
+	for _, p := range pending {
+		if p.Blocked || changedFilePaths(p.ChangedFiles) != "queued.go" {
+			t.Fatalf("pending item changed by the gate run: %#v", p)
+		}
+	}
+	statuses, err := s.ListStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range statuses {
+		if st.Hook.ID == "gate" && (st.Status != models.StatusQueued || st.FailCount != 1 || st.LastRunID != run.ID || st.LastError != "lint failed") {
+			t.Fatalf("gate status = %#v, want queued (work still queued) with the failure counted", st)
+		}
+	}
+	queueRun, err := s.MarkRunning(ctx, "file", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishPreCommitRun(ctx, queueRun.ID, models.RunResult{Status: models.StatusSuccess}); err == nil {
+		t.Fatal("FinishPreCommitRun accepted a queued run")
+	}
+}
+
+func TestReconcileRunningRunsDoesNotRequeueGateRuns(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(ctx, t)
+	if err := s.RefreshDefinitions(ctx, []hooks.Hook{{ID: "gate", Name: "Gate", Type: hooks.HookTypePreCommit, Engine: hooks.HookEngineScript}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MarkPreCommitRunning(ctx, "gate", []models.ChangedFile{{Path: "staged.go", Kind: watcher.Modified}}); err != nil {
+		t.Fatal(err)
+	}
+	count, err := s.ReconcileRunningRuns(ctx, "daemon crashed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("reconciled %d runs, want 1", count)
+	}
+	pending, err := s.ListPending(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("pending = %#v, want the gate run not requeued", pending)
+	}
+	statuses, err := s.ListStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(statuses) != 1 || statuses[0].Status != models.StatusFailure {
+		t.Fatalf("statuses = %#v, want the gate hook failed", statuses)
+	}
+}

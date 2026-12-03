@@ -173,6 +173,52 @@ func (c *Client) Wait(ctx context.Context, timeout time.Duration) (*WaitResponse
 	return &out, nil
 }
 
+// PreCommit waits on the daemon's pre-commit gate named by req.GateID, or
+// starts it for the staged files, and returns when it is done or timeout
+// passes. A new gate's timeout is also how long its hooks may run. Done is
+// false when the wait ended first; repeat the request to keep waiting.
+func (c *Client) PreCommit(ctx context.Context, req PreCommitRequest, timeout time.Duration) (*PreCommitResponse, error) {
+	reqURL := c.baseURL + "/pre-commit"
+	if timeout > 0 {
+		reqURL += "?" + url.Values{"timeout_seconds": {fmt.Sprintf("%d", timeoutSeconds(timeout))}}.Encode()
+	}
+	if req.StagedFiles == nil {
+		req.StagedFiles = []ChangedFile{}
+	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	// The daemon may wait a few seconds past timeout for a gate at its
+	// deadline to record the hook it stopped.
+	httpClient := unixHTTPClient(c.socketPath, 0)
+	if timeout > 0 {
+		httpClient = unixHTTPClient(c.socketPath, timeout+15*time.Second)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, strings.NewReader(string(payload)))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := httpClient.Do(httpReq)
+	if err != nil {
+		return nil, classifyError(c.socketPath, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, responseError(resp.StatusCode, body)
+	}
+	var out PreCommitResponse
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("decode pre-commit response: %w", err)
+	}
+	return &out, nil
+}
+
 func timeoutSeconds(timeout time.Duration) int {
 	if timeout <= 0 {
 		return 0
@@ -726,6 +772,9 @@ type ChangesResponse = model.ChangesResponse
 type SnapshotsResponse = model.SnapshotsResponse
 type QueueResponse = model.QueueResponse
 type DiagnosticsResponse = model.DiagnosticsResponse
+type PreCommitRequest = model.PreCommitRequest
+type PreCommitResponse = model.PreCommitResponse
+type PreCommitHookResult = model.PreCommitHookResult
 
 type EventOptions struct {
 	HookID      string

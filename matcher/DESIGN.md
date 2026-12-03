@@ -29,6 +29,15 @@ Outputs:
 - per-hook matched file changes
 - skipped path metadata for diagnostics, when requested
 
+## Pre-Commit Selection
+
+`MatchPreCommit` selects the `type: pre-commit` script hooks for a commit's
+staged paths. It applies the global ignore list, then each hook's `pattern` and
+ignore list; a hook without a pattern always runs with every staged path that is
+not globally ignored. Git-ignore rules do not apply (a staged path is committed
+whatever `.gitignore` says), and neither does `phase`. Hooks whose pattern
+matches nothing are returned as unmatched.
+
 ## Git Ignore Policy
 
 The matcher should treat Git as authoritative. Prefer batch calls to

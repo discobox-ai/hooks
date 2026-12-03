@@ -104,6 +104,11 @@ Run:
         type: string
     error:
       type: string
+    trigger:
+      type: string
+      description: >-
+        What started the run: empty for the hook queue (file changes and run
+        requests), `pre-commit` for a Git commit's pre-commit gate.
     started_at:
       type: string
       format: date-time
@@ -332,3 +337,72 @@ ErrorResponse:
       type: string
     message:
       type: string
+PreCommitRequest:
+  type: object
+  properties:
+    gate_id:
+      type: string
+      maxLength: 128
+      pattern: '^[A-Za-z0-9_-]*$'
+      description: >-
+        A gate ID the client chose, so it can repeat the request after a
+        dropped connection. If this daemon has a gate with this ID the request
+        waits on it and the other fields are ignored; otherwise it starts one
+        under this ID. The daemon picks an ID when it is empty.
+    staged_files:
+      type: array
+      description: >-
+        The commit's staged paths, repository-relative, deletions included.
+      items:
+        $ref: '#/ChangedFile'
+    index_tree:
+      type: string
+      description: >-
+        Tree ID written from the committer's index, exported to the hooks as
+        DISCOBOX_INDEX_TREE.
+PreCommitHookResult:
+  type: object
+  required: [hook_id, status]
+  properties:
+    hook_id:
+      type: string
+    run_id:
+      type: string
+    status:
+      type: string
+      description: >-
+        `pending` (not started yet), `running`, `success`, `failure`, or
+        `skipped`.
+    exit_code:
+      type: integer
+    reason:
+      type: string
+      description: Why a hook was skipped (`paused`, `globally_paused`).
+    error:
+      type: string
+    output:
+      type: string
+      description: >-
+        The run's combined output once it finished, truncated to its last
+        64 KiB. The full output is in the run's logs.
+PreCommitResponse:
+  type: object
+  required: [gate_id, done, passed, hooks]
+  properties:
+    gate_id:
+      type: string
+    done:
+      type: boolean
+      description: >-
+        False when the request's wait ended before the gate finished; repeat
+        the request with gate_id to wait again.
+    passed:
+      type: boolean
+      description: True once the gate is done and no hook failed or timed out.
+    timed_out:
+      type: boolean
+      description: The gate's time ran out before every hook finished.
+    hooks:
+      type: array
+      items:
+        $ref: '#/PreCommitHookResult'

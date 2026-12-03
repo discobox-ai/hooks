@@ -171,8 +171,13 @@ Required fields:
 
 - `type: pre-commit`
 
-Pre-commit hooks are discovered and validated by the parser, but installation and
-session selection are daemon/CLI design concerns.
+Optional fields:
+
+- `pattern`: run only when a staged path matches it (always run without one)
+- `ignore` / `exclude`
+
+Pre-commit hooks are discovered and validated by the parser; the daemon runs
+them when Git commits (root `DESIGN.md` § Pre-Commit Integration).
 
 ## Engines
 

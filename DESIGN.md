@@ -186,6 +186,7 @@ contract variables, including at least:
 - `DISCOBOX_CHANGED_FILES_JSON`
 - `DISCOBOX_DB_PATH`
 - `DISCOBOX_SOCKET_PATH`
+- `DISCOBOX_INDEX_TREE` (pre-commit gate runs only; see Pre-Commit Integration)
 
 Persist hook output as line-oriented database log rows for each run. Each output
 line should also emit a `hook.log` event so live watchers can stream output from
@@ -222,7 +223,8 @@ Persist these concepts:
 
 - discovered hook definitions and config hash
 - current per-hook status (`idle`, `queued`, `running`, `success`, `failure`)
-- hook run history
+- hook run history, with what triggered each run (the queue or a commit's
+  pre-commit gate)
 - current LSP diagnostics by hook and document
 - hook queue with accumulated changed files
 - workspace snapshot history with captured patch metadata and explicit omissions
@@ -241,9 +243,71 @@ window; a negative value disables idle shutdown.
 
 ## Pre-Commit Integration
 
-Pre-commit hooks should be represented in discovery, but installation should be
-explicit. Prefer a generated Git hook that calls the Discobox hooks CLI/daemon
-instead of duplicating status updates in shell.
+Hooks of `type: pre-commit` run when Git commits, through the committing
+session's daemon, and a failure blocks the commit. Installation is explicit:
+`discobox-hooks install-pre-commit` writes the repository's Git pre-commit hook,
+and nothing else ever installs one (decided in
+[26-11-24-767](docs/adr/26-11-24-767-run-git-pre-commit-hooks-through-the-resolved-session-daemon.md)).
 
-Pre-commit design must account for session identity because Git hooks are
-repository-level while this daemon is session-scoped.
+```mermaid
+sequenceDiagram
+    participant git as git commit
+    participant sh as .git/hooks/pre-commit (sh)
+    participant cli as discobox-hooks pre-commit
+    participant d as session daemon
+    git->>sh: run hook (GIT_INDEX_FILE = index being committed)
+    sh->>cli: exec recorded binary, else PATH
+    cli->>cli: staged paths (git diff --cached), index tree (git write-tree)
+    cli->>d: POST /pre-commit {staged_files, index_tree}
+    d->>d: run matching pre-commit hooks, one at a time, outside the queue
+    d-->>cli: per-hook results
+    cli-->>git: exit 0, or non-zero and the failed hooks' output
+```
+
+**Session.** The Git hook is shared by every session and worktree of the
+repository, so it holds no session ID. `discobox-hooks pre-commit` resolves the
+session the way every command does: `--session-id`, then
+`DISCOBOX_SESSION_ID`, then the repository-root hash. An agent committing
+inside its session therefore gates through that session's daemon, and the runs
+appear in its own `runs`, `events` and `ls`; a commit from a plain terminal
+uses the repository's default session. The gate never looks for another live
+session to run in.
+
+**What hooks see.** Gate runs execute in the working tree, like every other
+hook, so they find the tools, caches and dependencies they need.
+`DISCOBOX_CHANGED_FILES` / `_JSON` hold the staged paths (deletions included),
+and `DISCOBOX_INDEX_TREE` names the tree written from the committer's index, so
+a hook that needs the exact staged bytes reads them with `git show
+$DISCOBOX_INDEX_TREE:<path>`. When a staged path also has unstaged edits, the
+CLI warns that the hooks see content that is not being committed, and goes on.
+
+**Selection and running.** Every discovered pre-commit script hook runs if it
+has no `pattern`, or if a staged path matches its pattern after the global and
+hook ignore lists. `phase` does not apply, and neither do the
+`already_succeeded` / `already_ran` skips: each commit is new input. A paused
+hook (globally or by ID) is skipped and reported as skipped. Gate runs bypass the
+queue: a blocked queue does not hold them up, and a failed gate run does not
+block it or add queued work. They still get run rows (`trigger: pre-commit`),
+logs, `hook.run.*` events and hook status. A gate runs its hooks one at a time,
+and gates run one after another; each gate run holds its hook the way a queued
+run does, so one hook never runs twice at once, and it counts toward the
+session's parallel limit while it runs.
+
+**Blocking.** The CLI exits non-zero, failing the commit, when a hook fails,
+the gate runs out of time (`--timeout`, default 10 minutes), or the daemon
+cannot be reached or started. Each message names `git commit --no-verify` as
+the way to commit anyway. The gate keeps an honest committer from committing
+broken code by mistake; it is not a security boundary.
+
+**Install shape.** The hook is written at `git rev-parse --git-path
+hooks/pre-commit`, which follows `core.hooksPath`. It is a short POSIX `sh`
+script marked as ours that runs the executable recorded at install time, or
+`discobox-hooks` on `PATH`, with no other logic. An existing hook without our
+marker is left alone, and the command prints the line to add to it
+(`discobox-hooks pre-commit || exit $?`). `uninstall-pre-commit` removes only
+our hook.
+
+**Daemon environment.** Git exports repository-local variables
+(`GIT_INDEX_FILE`, `GIT_DIR`, and the rest of `git rev-parse --local-env-vars`)
+into hooks. A daemon the CLI starts never inherits them, so a daemon started by
+a commit does not keep using that commit's temporary index.

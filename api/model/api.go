@@ -115,8 +115,11 @@ type Run struct {
 	ChangedFiles []ChangedFile `json:"changed_files,omitempty"`
 	ChangeIDs    []string      `json:"change_ids,omitempty"`
 	Error        string        `json:"error,omitempty"`
-	StartedAt    time.Time     `json:"started_at"`
-	FinishedAt   *time.Time    `json:"finished_at,omitempty"`
+	// Trigger is empty for runs from the hook queue and "pre-commit" for a
+	// Git commit's gate.
+	Trigger    string     `json:"trigger,omitempty"`
+	StartedAt  time.Time  `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
 // ObservedFileChange is the API view of one daemon-observed filesystem change.
@@ -229,6 +232,46 @@ type RunResponse struct {
 	Skipped  bool   `json:"skipped,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	HookID   string `json:"hook_id"`
+}
+
+// PreCommitRequest is accepted by POST /pre-commit.
+type PreCommitRequest struct {
+	// GateID is chosen by the client so it can repeat the request after a
+	// dropped connection: the daemon waits on its gate with this ID, or
+	// starts one under it. Empty lets the daemon pick one.
+	GateID      string        `json:"gate_id,omitempty"`
+	StagedFiles []ChangedFile `json:"staged_files"`
+	IndexTree   string        `json:"index_tree,omitempty"`
+}
+
+// Pre-commit gate hook states, as reported in PreCommitHookResult.Status.
+const (
+	PreCommitHookPending = "pending"
+	PreCommitHookRunning = "running"
+	PreCommitHookSuccess = "success"
+	PreCommitHookFailure = "failure"
+	PreCommitHookSkipped = "skipped"
+)
+
+// PreCommitHookResult is one hook's part of a pre-commit gate.
+type PreCommitHookResult struct {
+	HookID   string `json:"hook_id"`
+	RunID    string `json:"run_id,omitempty"`
+	Status   string `json:"status"`
+	ExitCode int    `json:"exit_code,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Error    string `json:"error,omitempty"`
+	// Output is the finished run's combined output, truncated to its tail.
+	Output string `json:"output,omitempty"`
+}
+
+// PreCommitResponse is returned by POST /pre-commit.
+type PreCommitResponse struct {
+	GateID   string                `json:"gate_id"`
+	Done     bool                  `json:"done"`
+	Passed   bool                  `json:"passed"`
+	TimedOut bool                  `json:"timed_out,omitempty"`
+	Hooks    []PreCommitHookResult `json:"hooks"`
 }
 
 // OutputResponse is returned by GET /hooks/{id}/output.
