@@ -115,6 +115,7 @@ type RunRow struct {
 	ChangedFiles []models.ChangedFile `json:"changed_files,omitempty"`
 	ChangeIDs    []string             `json:"change_ids,omitempty"`
 	Error        string               `json:"error,omitempty"`
+	Trigger      string               `json:"trigger,omitempty"`
 	StartedAt    time.Time            `json:"started_at"`
 	FinishedAt   *time.Time           `json:"finished_at,omitempty"`
 }
@@ -645,6 +646,95 @@ func (s *Store) FinishRun(ctx context.Context, runID string, result models.RunRe
 	})
 }
 
+// MarkPreCommitRunning starts a run for a Git commit's pre-commit gate. Unlike
+// MarkRunningWithChangeIDs it neither reads nor removes the hook's queued
+// work: the gate runs beside the queue, on the staged files it was given.
+func (s *Store) MarkPreCommitRunning(ctx context.Context, hookID string, files []models.ChangedFile) (*RunRow, error) {
+	if hookID == "" {
+		return nil, fmt.Errorf("hook id is required")
+	}
+	now := s.stampNow()
+	var out RunRow
+	err := s.write.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		payload, err := marshalJSON(normalizeChangedFiles(files))
+		if err != nil {
+			return err
+		}
+		idsPayload, err := marshalJSON([]string{})
+		if err != nil {
+			return err
+		}
+		run := models.HookRun{HookID: hookID, Status: string(hooks.StatusRunning), ChangedFiles: payload, ChangeIDs: idsPayload, Trigger: models.RunTriggerPreCommit, StartedAt: now}
+		if err := tx.Create(&run).Error; err != nil {
+			return err
+		}
+		invocation := models.HookInvocation{HookID: hookID, RunID: run.ID, RequestedAt: now}
+		if err := tx.Create(&invocation).Error; err != nil {
+			return err
+		}
+		run.InvocationID = invocation.ID
+		if err := tx.Save(&run).Error; err != nil {
+			return err
+		}
+		updates := map[string]any{"status": string(hooks.StatusRunning), "last_run_id": run.ID, "updated_at": now}
+		if err := tx.Model(&models.HookStatus{}).Where("hook_id = ?", hookID).Updates(updates).Error; err != nil {
+			return err
+		}
+		out = runToRow(run)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// FinishPreCommitRun records the result of a pre-commit gate run. It updates
+// the hook's run history and status like FinishRun, but never blocks,
+// unblocks, or adds to the queue: a failed commit must not hold up file hooks.
+// A hook that still has queued work keeps the queued status.
+func (s *Store) FinishPreCommitRun(ctx context.Context, runID string, result models.RunResult) error {
+	if runID == "" {
+		return fmt.Errorf("run id is required")
+	}
+	if result.Status != hooks.StatusSuccess && result.Status != hooks.StatusFailure {
+		return fmt.Errorf("finish status must be success or failure, got %q", result.Status)
+	}
+	finished := result.FinishedAt
+	if finished.IsZero() {
+		finished = time.Now().UTC()
+	}
+	return s.write.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var run models.HookRun
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", runID).First(&run).Error; err != nil {
+			return err
+		}
+		if run.Trigger != models.RunTriggerPreCommit {
+			return fmt.Errorf("run %s is not a pre-commit gate run", runID)
+		}
+		run.Status = string(result.Status)
+		run.ExitCode = result.ExitCode
+		run.Error = result.Error
+		run.FinishedAt = &finished
+		if err := tx.Save(&run).Error; err != nil {
+			return err
+		}
+		status := result.Status
+		var queued int64
+		if err := tx.Model(&models.PendingHook{}).Where("hook_id = ?", run.HookID).Count(&queued).Error; err != nil {
+			return err
+		}
+		if queued > 0 {
+			status = hooks.StatusQueued
+		}
+		updates := map[string]any{"status": string(status), "run_count": gorm.Expr("run_count + 1"), "last_run_id": run.ID, "last_error": result.Error, "updated_at": finished}
+		if result.Status == hooks.StatusFailure {
+			updates["fail_count"] = gorm.Expr("fail_count + 1")
+		}
+		return tx.Model(&models.HookStatus{}).Where("hook_id = ?", run.HookID).Updates(updates).Error
+	})
+}
+
 // ReconcileRunningRuns marks orphaned running runs as failed and requeues their
 // inputs. It is intended for daemon startup, before any hook child processes are
 // owned by the current daemon.
@@ -687,12 +777,17 @@ func (s *Store) ReconcileRunningRuns(ctx context.Context, reason string) (int, e
 			}).Error; err != nil {
 				return err
 			}
+			reconciled++
+			if run.Trigger == models.RunTriggerPreCommit {
+				// A commit's gate run answered a commit that has already failed
+				// with the daemon gone; it never belonged to the queue.
+				continue
+			}
 			files, ids := runInputs(run)
 			if err := mergeInputsIntoPending(tx, run.HookID, files, ids, now, &next); err != nil {
 				return err
 			}
 			affectedHooks[run.HookID] = struct{}{}
-			reconciled++
 		}
 		for hookID := range affectedHooks {
 			if err := tx.Model(&models.HookStatus{}).Where("hook_id = ?", hookID).Updates(map[string]any{"status": string(hooks.StatusQueued), "updated_at": now}).Error; err != nil {
@@ -1614,7 +1709,7 @@ func runToRow(r models.HookRun) RunRow {
 	_ = json.Unmarshal(r.ChangedFiles, &f)
 	var ids []string
 	_ = json.Unmarshal(r.ChangeIDs, &ids)
-	return RunRow{ID: r.ID, InvocationID: r.InvocationID, HookID: r.HookID, Status: hooks.Status(r.Status), ExitCode: r.ExitCode, ChangedFiles: f, ChangeIDs: normalizeIDs(ids), Error: r.Error, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt}
+	return RunRow{ID: r.ID, InvocationID: r.InvocationID, HookID: r.HookID, Status: hooks.Status(r.Status), ExitCode: r.ExitCode, ChangedFiles: f, ChangeIDs: normalizeIDs(ids), Error: r.Error, Trigger: r.Trigger, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt}
 }
 
 func lastFailedRunInputs(tx *gorm.DB, hookID string) ([]models.ChangedFile, []string, error) {

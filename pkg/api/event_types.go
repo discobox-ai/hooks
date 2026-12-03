@@ -112,6 +112,8 @@ func KnownEventTypes() []EventTypeInfo {
 			{Name: "exit_code", Description: "hook process exit code", Required: true},
 			{Name: "success", Description: "whether the run succeeded", Required: true},
 			{Name: "error", Description: "runner or process error text"},
+			{Name: "trigger", Description: "`pre-commit` for a run started by a Git commit's pre-commit gate; absent for queued runs"},
+			{Name: "gate_id", Description: "pre-commit gate ID, for a gate run"},
 		}},
 		{Type: "hook.run.requested", Description: "A client requested a hook run.", Details: []EventDetailInfo{
 			{Name: "force", Description: "whether the request bypassed normal skip checks", Required: true},
@@ -126,11 +128,31 @@ func KnownEventTypes() []EventTypeInfo {
 			{Name: "phase", Description: "phase requested for the run, when phase-targeted"},
 			{Name: "enqueued", Description: "whether a queued run was enqueued", Required: true},
 		}},
-		{Type: "hook.run.started", Description: "A queued hook run started executing.", Details: []EventDetailInfo{
+		{Type: "hook.run.started", Description: "A hook run started executing, from the queue or from a Git commit's pre-commit gate.", Details: []EventDetailInfo{
 			{Name: "changed_files", Description: "number of changed files supplied to the run", Required: true},
-			{Name: "changed_paths", Description: "repository-relative paths supplied to the run", Required: true},
+			{Name: "changed_paths", Description: "repository-relative paths supplied to the run (the staged paths, for a gate run)", Required: true},
 			{Name: "change_ids", Description: "observed_file_changes IDs supplied to the run", Required: true},
 			{Name: "invocation_id", Description: "hook_invocations row ID", Required: true},
+			{Name: "trigger", Description: "`pre-commit` for a run started by a Git commit's pre-commit gate; absent for queued runs"},
+			{Name: "gate_id", Description: "pre-commit gate ID, for a gate run"},
+		}},
+		{Type: "precommit.gate.finished", Description: "A Git commit's pre-commit gate finished; the commit proceeds only if it passed.", Details: []EventDetailInfo{
+			{Name: "gate_id", Description: "pre-commit gate ID", Required: true},
+			{Name: "passed", Description: "whether every selected hook succeeded or was skipped and the gate did not time out", Required: true},
+			{Name: "timed_out", Description: "whether the gate ran out of time", Required: true},
+			{Name: "failed_hook_ids", Description: "hooks that failed or did not finish", Required: true},
+			{Name: "skipped_hook_ids", Description: "paused hooks the gate skipped", Required: true},
+		}},
+		{Type: "precommit.gate.requested", Description: "A Git commit asked the daemon to run its pre-commit hooks.", Details: []EventDetailInfo{
+			{Name: "gate_id", Description: "pre-commit gate ID", Required: true},
+			{Name: "index_tree", Description: "tree ID written from the committer's index"},
+			{Name: "staged_paths", Description: "repository-relative staged paths", Required: true},
+			{Name: "hook_ids", Description: "pre-commit hooks selected to run", Required: true},
+			{Name: "unmatched_ids", Description: "pre-commit hooks whose pattern matched no staged path", Required: true},
+		}},
+		{Type: "precommit.gate.started", Description: "A pre-commit gate started running its hooks, after any earlier gate finished.", Details: []EventDetailInfo{
+			{Name: "gate_id", Description: "pre-commit gate ID", Required: true},
+			{Name: "hooks", Description: "number of hooks the gate runs", Required: true},
 		}},
 		{Type: "lsp.diagnostics.persist.failed", Description: "The daemon failed to persist diagnostics published by a language server.", Details: []EventDetailInfo{
 			{Name: "uri", Description: "document URI reported by the language server", Required: true},

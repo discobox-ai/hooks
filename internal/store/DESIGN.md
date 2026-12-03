@@ -62,7 +62,8 @@ Suggested tables:
 
 - `hook_definitions`: current discovered hook metadata.
 - `hook_statuses`: latest status per hook.
-- `hook_runs`: immutable or append-only run history.
+- `hook_runs`: immutable or append-only run history. `trigger` is empty for
+  queued runs and `pre-commit` for runs of a Git commit's pre-commit gate.
 - `pending_hooks`: internal serial queue table with accumulated changed files and observed change IDs.
 - `observed_file_changes`: every daemon-observed file change, base commit, and per-file Git diff.
 - `hook_invocations`: every hook invocation attempt, linked one-to-one to a run.
@@ -127,6 +128,16 @@ The store owns changed-file input continuity:
 - A forced manual run is the exception: it explicitly copies the latest run's
   changed files and observed change IDs into the forced queued run, even if the
   latest run succeeded.
+
+## Pre-Commit Gate Runs
+
+`MarkPreCommitRunning` and `FinishPreCommitRun` record a commit's gate runs.
+They write run, invocation, status and counter rows like `MarkRunning` /
+`FinishRun`, but never read, consume, merge into, block or unblock
+`pending_hooks`: the gate runs on the staged files it was given, and a failed
+commit must not hold up file hooks. A hook that still has queued work keeps the
+`queued` status after a gate run. `ReconcileRunningRuns` fails an interrupted
+gate run without requeueing it.
 
 ## Phase-Gated Queue Selection
 
