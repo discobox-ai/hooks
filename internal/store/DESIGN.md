@@ -132,12 +132,11 @@ The store owns changed-file input continuity:
 ## Pre-Commit Gate Runs
 
 `MarkPreCommitRunning` and `FinishPreCommitRun` record a commit's gate runs.
-They write run, invocation, status and counter rows like `MarkRunning` /
-`FinishRun`, but never read, consume, merge into, block or unblock
-`pending_hooks`: the gate runs on the staged files it was given, and a failed
-commit must not hold up file hooks. A hook that still has queued work keeps the
-`queued` status after a gate run. `ReconcileRunningRuns` fails an interrupted
-gate run without requeueing it.
+They write run, invocation, status and counter rows without changing
+`pending_hooks`. The gate uses the staged files it was given, and a failed
+commit must leave file hooks free to run. Completion checks for pending work
+to preserve the hook's displayed `queued` status. `ReconcileRunningRuns` fails an
+interrupted gate run without requeueing it.
 
 ## Phase-Gated Queue Selection
 

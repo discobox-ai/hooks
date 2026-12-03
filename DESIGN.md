@@ -150,10 +150,11 @@ the first of them.
 
 ## Execution Semantics
 
-Hooks run with daemon-configured bounded parallelism. The default limit is three
-in-flight script hooks per session; additional eligible hooks remain in queued
-state until a slot opens. The hook queue is deterministic, and the daemon never
-starts two concurrent runs for the same hook ID. Hooks with a non-empty `phase`
+The daemon admits queued script hooks up to its configured parallelism limit
+(default three in-flight runs per session). A pre-commit gate can start at
+capacity and counts toward the limit while running. The hook queue is
+deterministic, and the daemon never starts two concurrent runs for the same
+hook ID. Hooks with a non-empty `phase`
 may be enqueued by file changes, but the daemon does not auto-run them until a
 run request explicitly targets them. Phase names are free-form lowercase
 identifiers declared in hook files; `all` is reserved for selectors. The CLI
@@ -210,6 +211,7 @@ contract variables, including at least:
 - `DISCOBOX_CHANGED_FILES_JSON`
 - `DISCOBOX_DB_PATH`
 - `DISCOBOX_SOCKET_PATH`
+- `DISCOBOX_INDEX_TREE` (pre-commit gate runs only; see Pre-Commit Integration)
 
 Persist hook output as line-oriented database log rows for each run. Each output
 line should also emit a `hook.log` event so live watchers can stream output from
@@ -246,7 +248,8 @@ Persist these concepts:
 
 - discovered hook definitions and config hash
 - current per-hook status (`idle`, `queued`, `running`, `success`, `failure`)
-- hook run history
+- hook run history, with what triggered each run (the queue or a commit's
+  pre-commit gate)
 - current LSP diagnostics by hook and document
 - hook queue with accumulated changed files
 - workspace snapshot history with captured patch metadata and explicit omissions
@@ -265,9 +268,19 @@ window; a negative value disables idle shutdown.
 
 ## Pre-Commit Integration
 
-`pre-commit` hooks are discovered and validated like other hooks. They never
-run on file changes, because only `file` hooks match changed paths, and nothing
-installs them as Git hooks: they run as scripts only when a run request names
-them or selects them through `all` or a `--phase` selector. Git hooks are
-repository-level while the daemon is session-scoped, and status writes go
-through the CLI/daemon rather than from shell (see `REVIEW.md`).
+`discobox-hooks install-pre-commit` explicitly installs a shared Git hook.
+Each commit runs matching `type: pre-commit` hooks through the committer's
+daemon. The CLI resolves the session from `--session-id`, then
+`DISCOBOX_SESSION_ID`, then the repository-root hash.
+
+Hooks run in the working tree and receive the staged paths in
+`DISCOBOX_CHANGED_FILES` and `DISCOBOX_CHANGED_FILES_JSON`. Hooks can read the
+exact staged bytes with `git show "$DISCOBOX_INDEX_TREE:<path>"`. The CLI warns
+when a staged path also has unstaged edits.
+
+The gate runs outside the file-hook queue and records its own runs, logs and
+events in the committer's session. A failed hook, a timeout or an unreachable
+daemon blocks the commit. See the [CLI design](cmd/discobox-hooks/DESIGN.md)
+for installation and recovery and the
+[daemon design](internal/daemon/DESIGN.md#pre-commit-gate) for selection,
+scheduling and persistence.
