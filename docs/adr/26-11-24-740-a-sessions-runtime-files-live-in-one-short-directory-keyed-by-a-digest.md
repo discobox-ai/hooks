@@ -1,7 +1,8 @@
 # 26-11-24-740 — A session's runtime files live in one short directory keyed by a digest
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-11-24
+- Accepted by the owner by merging #20, 2026-11-25
 
 ## Context
 
