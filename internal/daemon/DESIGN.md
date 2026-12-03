@@ -103,6 +103,42 @@ diagnostic rows. Current diagnostics at or above the hook's configured minimum
 severity set the hook status to `failure`; no retained diagnostics set the hook
 status to `success`.
 
+## Pre-Commit Gate
+
+`POST /pre-commit` runs a Git commit's pre-commit hooks beside the queue (root
+`DESIGN.md` § Pre-Commit Integration has the contract). The daemon:
+
+- selects the hooks with `matcher.MatchPreCommit` from the staged paths, when
+  the request arrives;
+- starts the gate in the background under the daemon context with a deadline
+  of the request's `timeout_seconds` (default 10 minutes), so it keeps running
+  if the client's connection drops. The client chooses the `gate_id`, so a
+  repeated request reattaches to the running gate instead of starting another;
+  finished gates stay waitable for 10 minutes. Gates live only in memory, so
+  after a daemon restart the repeated request starts the gate again;
+- answers a wait that reaches the gate's deadline only once the gate has
+  recorded the hook it stopped, or a few seconds later, so the client learns
+  which hook ran out of time;
+- runs gates one after another (`preCommitGates.run`), and a gate's hooks one at
+  a time. Before each hook it skips the hook if it or the session is paused,
+  then takes the hook with `manager.TryAcquireHook`, waiting while a queued run
+  of it is in flight. The drain loop takes hooks the same way, so neither starts
+  a run of a hook the other holds. A gate run counts toward `MaxParallelHooks`
+  while it runs but never waits for a slot;
+- records the run with `store.MarkPreCommitRunning` / `FinishPreCommitRun`
+  (trigger `pre-commit`), which leave queued work untouched, and passes
+  `DISCOBOX_INDEX_TREE` to the hook. It returns each finished run's output tail
+  with the result, so the CLI prints it without racing a later run;
+- reports a hook it could not start before the deadline as failed, and a hook
+  stopped by the deadline as failed with the runner's timeout exit code;
+- emits `precommit.gate.requested`, `precommit.gate.started` and
+  `precommit.gate.finished`, and `hook.run.*` events carrying `trigger` and
+  `gate_id`.
+
+A gate waiting or running keeps the daemon from idling out. A gate run
+interrupted by a daemon crash is failed at the next startup and, unlike a
+queued run, not requeued.
+
 ## Daemon Session Lifecycle
 
 Each daemon process inserts one `daemon_sessions` row at startup and emits a
@@ -282,6 +318,7 @@ armed.
 Idle means:
 
 - no active socket request
+- no pre-commit gate waiting or running
 - no running hook
 - no queued hook eligible to run
 - no pending or running workspace snapshot

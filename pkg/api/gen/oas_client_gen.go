@@ -87,6 +87,16 @@ type Invoker interface {
 	//
 	// GET /ping
 	HooksPing(ctx context.Context) (*PingResponse, error)
+	// HooksPreCommit invokes hooks-pre-commit operation.
+	//
+	// Starts a pre-commit gate: every pre-commit script hook whose pattern matches a staged path (or
+	// that has no pattern) runs once, outside the hook queue, one at a time. A new gate starts after the
+	// previous one finishes. The request returns when the gate is done or its wait ends. Repeating a
+	// request with the same gate_id waits on that gate while the daemon has it, and starts it again
+	// after a daemon restart.
+	//
+	// POST /pre-commit
+	HooksPreCommit(ctx context.Context, request *PreCommitRequest, params HooksPreCommitParams) (*PreCommitResponse, error)
 	// HooksRunHook invokes hooks-run-hook operation.
 	//
 	// Request a hook run.
@@ -1117,6 +1127,108 @@ func (c *Client) sendHooksPing(ctx context.Context) (res *PingResponse, err erro
 
 	stage = "DecodeResponse"
 	result, err := decodeHooksPingResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
+// HooksPreCommit invokes hooks-pre-commit operation.
+//
+// Starts a pre-commit gate: every pre-commit script hook whose pattern matches a staged path (or
+// that has no pattern) runs once, outside the hook queue, one at a time. A new gate starts after the
+// previous one finishes. The request returns when the gate is done or its wait ends. Repeating a
+// request with the same gate_id waits on that gate while the daemon has it, and starts it again
+// after a daemon restart.
+//
+// POST /pre-commit
+func (c *Client) HooksPreCommit(ctx context.Context, request *PreCommitRequest, params HooksPreCommitParams) (*PreCommitResponse, error) {
+	res, err := c.sendHooksPreCommit(ctx, request, params)
+	return res, err
+}
+
+func (c *Client) sendHooksPreCommit(ctx context.Context, request *PreCommitRequest, params HooksPreCommitParams) (res *PreCommitResponse, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("hooks-pre-commit"),
+		semconv.HTTPRequestMethodKey.String("POST"),
+		semconv.URLTemplateKey.String("/pre-commit"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, HooksPreCommitOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [1]string
+	pathParts[0] = "/pre-commit"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeQueryParams"
+	q := uri.NewQueryEncoder()
+	{
+		// Encode "timeout_seconds" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "timeout_seconds",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.TimeoutSeconds.Get(); ok {
+				return e.EncodeValue(conv.IntToString(val))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
+	u.RawQuery = q.Values().Encode()
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "POST", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+	if err := encodeHooksPreCommitRequest(request, r); err != nil {
+		return res, errors.Wrap(err, "encode request")
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer body.Close()
+
+	stage = "DecodeResponse"
+	result, err := decodeHooksPreCommitResponse(resp)
 	if err != nil {
 		return res, errors.Wrap(err, "decode response")
 	}

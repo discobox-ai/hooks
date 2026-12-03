@@ -14,6 +14,11 @@
   first.
 - Preserve daemon-configured bounded parallel hook execution. A failed hook must
   block future queued hook launches; hooks already in flight may finish.
+- Except a Git commit's pre-commit gate run (`trigger: pre-commit`): it must not
+  block, unblock, consume or add to the queue, and must never go through
+  `FinishRun`. A failed commit is the committer's to fix; letting it hold up the
+  session's file hooks, or requeueing it to run later against the working tree,
+  is the bug the gate's separate store path exists to prevent.
 - Treat `.discobox/hooks` as repository-root relative. Resolve and validate the
   Git root before discovery or watching.
 - Respect Git ignored files before matching hooks.

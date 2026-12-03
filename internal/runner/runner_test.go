@@ -25,6 +25,7 @@ func TestBuildEnvConstructsDiscoboxContract(t *testing.T) {
 		ChangedFiles: []string{"a.go", "dir/b.go"},
 		DBPath:       "/tmp/hooks.db",
 		SocketPath:   "/tmp/hooks.sock",
+		IndexTree:    "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
 		Environ:      []string{"PATH=/bin", "DISCOBOX_SESSION_ID=old", "CUSTOM=base"},
 		Env:          map[string]string{"CUSTOM": "override", "EXTRA": "value"},
 	}
@@ -47,6 +48,13 @@ func TestBuildEnvConstructsDiscoboxContract(t *testing.T) {
 	assertEnv(t, env, "DISCOBOX_CHANGED_FILES_JSON", `["a.go","dir/b.go"]`)
 	assertEnv(t, env, "DISCOBOX_DB_PATH", "/tmp/hooks.db")
 	assertEnv(t, env, "DISCOBOX_SOCKET_PATH", "/tmp/hooks.sock")
+	assertEnv(t, env, "DISCOBOX_INDEX_TREE", "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+}
+
+func TestBuildEnvClearsInheritedIndexTreeOutsideAGate(t *testing.T) {
+	req := Request{Hook: HookDefinition{ID: "hook-id"}, Environ: []string{"DISCOBOX_INDEX_TREE=stale"}}
+	env := envMap(BuildEnv(req, `[]`))
+	assertEnv(t, env, "DISCOBOX_INDEX_TREE", "")
 }
 
 func TestRunSuccessCapturesCombinedOutputAndChangedFiles(t *testing.T) {

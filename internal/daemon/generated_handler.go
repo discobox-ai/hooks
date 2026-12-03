@@ -21,6 +21,8 @@ type generatedHandler struct {
 	// decides on every change the watcher has reported. It may return before a
 	// large batch is queued.
 	flushChanges func(context.Context)
+	// preCommit starts or waits on a Git pre-commit gate.
+	preCommit func(context.Context, model.PreCommitRequest, time.Duration) (model.PreCommitResponse, error)
 }
 
 func (h *generatedHandler) HooksPing(ctx context.Context) (*hookapigen.PingResponse, error) {
@@ -166,6 +168,26 @@ func (h *generatedHandler) HooksRunHook(ctx context.Context, req hookapigen.OptR
 		return nil, err
 	}
 	return convertToGenerated[hookapigen.RunResponse](resp)
+}
+
+func (h *generatedHandler) HooksPreCommit(ctx context.Context, req *hookapigen.PreCommitRequest, params hookapigen.HooksPreCommitParams) (*hookapigen.PreCommitResponse, error) {
+	if h.preCommit == nil {
+		return nil, fmt.Errorf("pre-commit handler is unavailable")
+	}
+	body := model.PreCommitRequest{}
+	if req != nil {
+		body.GateID = optString(req.GateID)
+		body.IndexTree = optString(req.IndexTree)
+		for _, f := range req.StagedFiles {
+			body.StagedFiles = append(body.StagedFiles, model.ChangedFile{Path: f.Path, Kind: f.Kind})
+		}
+	}
+	timeout := time.Duration(optIntDefault(params.TimeoutSeconds, 0)) * time.Second
+	resp, err := h.preCommit(ctx, body, timeout)
+	if err != nil {
+		return nil, err
+	}
+	return convertToGenerated[hookapigen.PreCommitResponse](resp)
 }
 
 func (h *generatedHandler) HooksOutput(ctx context.Context, params hookapigen.HooksOutputParams) (hookapigen.HooksOutputRes, error) {

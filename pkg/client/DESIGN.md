@@ -31,6 +31,7 @@ client can hide the transport behind typed methods such as:
 - `PauseHook`
 - `ResumeHook`
 - `RunHook`
+- `PreCommit`
 - `Output`
 - `Shutdown`
 
@@ -40,6 +41,10 @@ transport boundary so CLI commands do not depend on protocol details.
 `RunHook` carries `force` and, for hooks the caller selected by expanding `all`
 or a phase, `expanded` in its request body. Service/manager own the skip/force
 decision and phase activation.
+
+`PreCommit` posts to `/pre-commit` with its own HTTP timeout (the wait plus a
+margin covering the daemon's grace for a gate at its deadline), like `Wait`,
+because a gate can run for minutes.
 
 ## Version Handshake
 
