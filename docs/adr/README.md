@@ -16,6 +16,6 @@ date it was written plus three random digits.
 <!-- repostd:adr-index -->
 | ADR | Title | Status |
 |---|---|---|
-| [26-11-24-740](26-11-24-740-a-sessions-runtime-files-live-in-one-short-directory-keyed-by-a-digest.md) | A session's runtime files live in one short directory keyed by a digest | Proposed |
+| [26-11-24-740](26-11-24-740-a-sessions-runtime-files-live-in-one-short-directory-keyed-by-a-digest.md) | A session's runtime files live in one short directory keyed by a digest | Accepted |
 | [26-11-25-832](26-11-25-832-on-windows-hooks-are-powershell-scripts-and-each-platform-ignores-the-others.md) | On Windows, hooks are PowerShell scripts, and each platform ignores the other's | Proposed |
 <!-- /repostd:adr-index -->
