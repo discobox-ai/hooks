@@ -80,8 +80,7 @@ func TestCommandLayout(t *testing.T) {
 }
 
 func TestChangesLimitZeroSendsExplicitLimit(t *testing.T) {
-	// computeSessionPaths spends about seventy of the socket path's 108 bytes
-	// on the session and repo-key components, so the root has to be short.
+	// A socket path has to fit in sockaddr_un, so the root is kept short.
 	temp := shorttmp.Dir(t)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(temp, "state"))
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(temp, "run"))
@@ -1051,12 +1050,16 @@ func TestComputeSessionPaths(t *testing.T) {
 	paths := computeSessionPaths(repoRoot, "s/1")
 	repoKey := repoStateKey(repoRoot)
 	wantState := filepath.Join(stateHome, "discobox", "session", "s-1", "hooks", repoKey)
-	wantRuntime := filepath.Join(runtimeHome, "discobox", "session", "s-1", "hooks", repoKey)
+	wantRuntime := filepath.Join(runtimeHome, "discobox", "hooks", runtimeKey("s-1", repoRoot))
+	wantLegacy := filepath.Join(runtimeHome, "discobox", "session", "s-1", "hooks", repoKey)
 	if paths.StateDir != wantState {
 		t.Fatalf("StateDir = %q, want %q", paths.StateDir, wantState)
 	}
 	if paths.RuntimeDir != wantRuntime {
 		t.Fatalf("RuntimeDir = %q, want %q", paths.RuntimeDir, wantRuntime)
+	}
+	if paths.LegacyRuntimeDir != wantLegacy {
+		t.Fatalf("LegacyRuntimeDir = %q, want %q", paths.LegacyRuntimeDir, wantLegacy)
 	}
 	checks := map[string]string{
 		"Socket":  filepath.Join(wantRuntime, "daemon.sock"),

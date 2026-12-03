@@ -47,11 +47,13 @@ use XDG-style paths outside the repo:
 
 - hook definitions: `$GIT_ROOT/.discobox/hooks`
 - database: `$XDG_STATE_HOME/discobox/session/<session>/hooks/<repo-key>/`, falling back to each platform's own state home — `~/.local/state` on Unix, `%LOCALAPPDATA%` on Windows (`statehome_unix.go`, `statehome_windows.go`)
-- socket, startup lock, and runtime metadata: `$XDG_RUNTIME_DIR/discobox/session/<session>/hooks/<repo-key>/`, falling back to the state directory's `run` subdirectory
+- socket, startup lock, runtime metadata, and the daemon's `tmp` directory: `$XDG_RUNTIME_DIR/discobox/hooks/<runtime-key>/`, falling back to the state directory's `run` subdirectory. `<runtime-key>` is 16 hex digits of the SHA-256 of the session component, a NUL, and the repository root, so the socket path stays short enough for `sockaddr_un` with an ordinary home directory (ADR 26-11-24-740). A socket path that is still too long (107 bytes on Linux and Windows, 103 on macOS and the BSDs) fails the command at once with an error that names `XDG_RUNTIME_DIR`.
 
 The session directory is the root namespace for all future session-scoped Discobox
-state. Hooks use the repository key under that session so multiple repositories in
-the same session do not share daemon state.
+durable state. Hooks use the repository key under that session so multiple
+repositories in the same session do not share daemon state. The runtime
+directory is keyed by the same session component and repository, so sessions
+that share a database share a daemon.
 
 ## Module Map
 

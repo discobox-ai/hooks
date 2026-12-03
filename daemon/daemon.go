@@ -142,6 +142,11 @@ func newRuntime(ctx context.Context, cfg Config) (*runtimeState, error) {
 	if cfg.SocketPath == "" {
 		return nil, fmt.Errorf("socket path is required")
 	}
+	// Check before anything is created or reset, so a path that can never be
+	// bound fails at once and says why.
+	if err := CheckSocketPath(cfg.SocketPath); err != nil {
+		return nil, err
+	}
 	if cfg.TempDir == "" {
 		cfg.TempDir = filepath.Join(filepath.Dir(cfg.SocketPath), "tmp")
 	}

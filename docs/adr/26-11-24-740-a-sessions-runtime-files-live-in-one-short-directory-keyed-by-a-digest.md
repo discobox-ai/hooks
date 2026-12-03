@@ -1,7 +1,9 @@
 # 26-11-24-740 — A session's runtime files live in one short directory keyed by a digest
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-11-24
+- Accepted by the owner by merging #20, 2026-11-25
+- Amended 2026-12-03, before anything shipped against it: the Linux limit is 107 bytes, not 108. Go refuses a 108-byte path there because it leaves no room for the terminating NUL (measured in #1's delivery). The figures below are corrected.
 
 ## Context
 
@@ -23,10 +25,10 @@ a UUID is 36 bytes. `<repo-key>` is 16 hex digits of the SHA-256 of the
 repository root (`repoStateKey`, `main.go:2242`).
 
 The layout after `<runtime-home>` costs 89 bytes with a UUID session. A socket
-path has to fit in `sockaddr_un`. Go refuses anything longer than 108 bytes on
+path has to fit in `sockaddr_un`. Go refuses anything longer than 107 bytes on
 Linux, and anything over 103 bytes on macOS and the BSDs
 (`syscall.SockaddrUnix`). Windows binds at most 107 bytes (measured in #1).
-So the path overflows once `<runtime-home>` is longer than 19 bytes on Linux,
+So the path overflows once `<runtime-home>` is longer than 18 bytes on Linux,
 18 on Windows, or 14 on macOS. Ordinary machines are
 well past that:
 
@@ -94,7 +96,7 @@ a session's state directory leaves it behind today.
    instead would give them two daemons on one database.
 
    This leaves 44 bytes after `<runtime-home>`. The socket fits when
-   `<runtime-home>` is at most 59 bytes on macOS, 63 on Windows, or 64 on
+   `<runtime-home>` is at most 59 bytes on macOS, or 63 on Windows and
    Linux. The table above becomes 58, 73, 74 and 77 bytes.
 
 2. **`<runtime-home>` is unchanged.** It is `$XDG_RUNTIME_DIR`, or
@@ -107,7 +109,7 @@ a session's state directory leaves it behind today.
 
 4. **An overlong socket path is reported, not attempted.** After computing the
    paths, the CLI checks the socket path against the platform's limit before
-   it connects or starts anything: 108 bytes on Linux, 107 on Windows, and
+   it connects or starts anything: 107 bytes on Linux and Windows, and
    103 on macOS and the BSDs. When the path is too long, the command fails at once.
    The error names the socket path, its length and the limit, and says that
    setting `XDG_RUNTIME_DIR` to a shorter directory fixes it. The daemon makes
