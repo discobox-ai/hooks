@@ -76,6 +76,10 @@ Start small and split only when code pressure justifies it:
   warning before native AI execution exists.
 - Whether failed queued hooks should automatically retry on any later matching
   change or only when changed files overlap the hook's last failed file set.
+- When to drop the CLI's probe of the legacy runtime directory
+  (`<runtime-home>/discobox/session/<session>/hooks/<repo-key>/`) that shuts
+  down daemons started by builds before the digest-keyed layout. One release
+  after it ships is the expected answer (ADR 26-11-24-740).
 
 ## Prototype AI Script Shape
 

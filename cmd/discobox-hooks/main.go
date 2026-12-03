@@ -49,6 +49,20 @@ type sessionPaths struct {
 	Lock       string
 	DB         string
 	Runtime    string
+	// LegacyRuntimeDir is where builds before the digest-keyed layout put
+	// this session's socket, lock and runtime.json (ADR 26-11-24-740). A
+	// daemon such a build started there is shut down before one starts here.
+	LegacyRuntimeDir string
+}
+
+// inRuntimeDir is p with its runtime directory moved to dir: the socket,
+// lock and runtime metadata a daemon in dir would use.
+func (p sessionPaths) inRuntimeDir(dir string) sessionPaths {
+	p.RuntimeDir = dir
+	p.Socket = filepath.Join(dir, "daemon.sock")
+	p.Lock = filepath.Join(dir, "startup.lock")
+	p.Runtime = filepath.Join(dir, "runtime.json")
+	return p
 }
 
 type cliOptions struct {
@@ -962,7 +976,11 @@ func (a *app) sessionPaths(ctx context.Context) (sessionPaths, error) {
 		}
 	}
 	root = filepath.Clean(root)
-	return computeSessionPaths(root, resolveSessionID(a.opts.sessionID, root)), nil
+	paths := computeSessionPaths(root, resolveSessionID(a.opts.sessionID, root))
+	if err := daemon.CheckSocketPath(paths.Socket); err != nil {
+		return sessionPaths{}, fmt.Errorf("%w; set XDG_RUNTIME_DIR to a shorter directory", err)
+	}
+	return paths, nil
 }
 
 func (a *app) client(ctx context.Context) (*client.Client, sessionPaths, error) {
@@ -2044,22 +2062,34 @@ func gitRoot(ctx context.Context) (string, error) {
 	return filepath.Clean(strings.TrimSpace(string(out))), nil
 }
 
+// computeSessionPaths derives a session's paths for one repository. The
+// database lives in the session's durable state tree. The socket, startup lock,
+// runtime metadata and daemon tmp directory live in a short runtime directory
+// named by runtimeKey, so the socket path fits in sockaddr_un with an ordinary
+// home directory (ADR 26-11-24-740).
 func computeSessionPaths(repoRoot, sessionID string) sessionPaths {
 	root := filepath.Clean(repoRoot)
 	repoKey := repoStateKey(root)
 	sessionID = safePathComponent(sessionID)
 	stateDir := filepath.Join(stateHome(), "discobox", "session", sessionID, "hooks", repoKey)
-	runtimeDir := filepath.Join(runtimeHome(), "discobox", "session", sessionID, "hooks", repoKey)
-	return sessionPaths{
-		SessionID:  sessionID,
-		RepoRoot:   root,
-		StateDir:   stateDir,
-		RuntimeDir: runtimeDir,
-		Socket:     filepath.Join(runtimeDir, "daemon.sock"),
-		Lock:       filepath.Join(runtimeDir, "startup.lock"),
-		DB:         filepath.Join(stateDir, "hooks.db"),
-		Runtime:    filepath.Join(runtimeDir, "runtime.json"),
+	paths := sessionPaths{
+		SessionID:        sessionID,
+		RepoRoot:         root,
+		StateDir:         stateDir,
+		DB:               filepath.Join(stateDir, "hooks.db"),
+		LegacyRuntimeDir: filepath.Join(runtimeHome(), "discobox", "session", sessionID, "hooks", repoKey),
 	}
+	return paths.inRuntimeDir(filepath.Join(runtimeHome(), "discobox", "hooks", runtimeKey(sessionID, root)))
+}
+
+// runtimeKey names a session's runtime directory for one repository: 16 hex
+// digits of the SHA-256 of the session component, a NUL, and the cleaned
+// repository root. sessionComponent is the ID after safePathComponent, the same
+// string that names the database directory, so sessions that share a database
+// share a runtime directory and therefore a daemon.
+func runtimeKey(sessionComponent, repoRoot string) string {
+	sum := sha256.Sum256([]byte(sessionComponent + "\x00" + filepath.Clean(repoRoot)))
+	return hex.EncodeToString(sum[:])[:16]
 }
 
 func ensureDaemon(ctx context.Context, c *client.Client, paths sessionPaths) error {
@@ -2094,6 +2124,9 @@ func ensureDaemon(ctx context.Context, c *client.Client, paths sessionPaths) err
 		return err
 	}
 	if err := terminateStaleRuntimeDaemon(ctx, paths); err != nil {
+		return err
+	}
+	if err := shutdownLegacyDaemon(ctx, paths); err != nil {
 		return err
 	}
 	if err := startDetachedDaemon(ctx, paths); err != nil {
@@ -2157,6 +2190,32 @@ func replaceOlderDaemon(ctx context.Context, c *client.Client, paths sessionPath
 		return err
 	}
 	return fmt.Errorf("older daemon did not stop at %s", c.SocketPath())
+}
+
+// shutdownLegacyDaemon stops a daemon that a build before the digest-keyed
+// runtime directory started for this session, at the legacy path. Left
+// running, it would keep writing the database the new daemon is about to open.
+// It is asked to shut down through its socket, and a live PID recorded in its
+// runtime.json is terminated. A legacy socket path too long to bind cannot
+// have a daemon listening, so it is not tried. The legacy directory is left on
+// disk. Call it under the startup lock.
+func shutdownLegacyDaemon(ctx context.Context, paths sessionPaths) error {
+	if paths.LegacyRuntimeDir == "" {
+		return nil
+	}
+	legacy := paths.inRuntimeDir(paths.LegacyRuntimeDir)
+	if daemon.CheckSocketPath(legacy.Socket) == nil {
+		c := client.New(legacy.Socket)
+		pingCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		err := c.Ping(pingCtx)
+		cancel()
+		if err == nil {
+			if err := replaceOlderDaemon(ctx, c, legacy); err != nil {
+				return fmt.Errorf("stop daemon at legacy path: %w", err)
+			}
+		}
+	}
+	return terminateStaleRuntimeDaemon(ctx, legacy)
 }
 
 type hookDaemonRuntimeFile struct {
