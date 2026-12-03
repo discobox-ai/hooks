@@ -61,6 +61,9 @@ func TestCommandLayout(t *testing.T) {
 		{"snapshots", "apply"},
 		{"snapshots", "reset"},
 		{"queue"},
+		{"pre-commit"},
+		{"install-pre-commit"},
+		{"uninstall-pre-commit"},
 	} {
 		if found, _, err := cmd.Find(args); err != nil || found == nil {
 			t.Fatalf("Find(%v) = cmd %#v err %v", args, found, err)
@@ -241,8 +244,8 @@ func TestWriteDatabaseInspectionTables(t *testing.T) {
 		want string
 		fn   func(*cobra.Command) error
 	}{
-		"runs": {want: "STATUS", fn: func(cmd *cobra.Command) error {
-			return a.writeRuns(cmd, []client.Run{{ID: "run-1", HookID: "lint", Status: hooks.StatusFailure, ExitCode: 1, Error: "boom"}})
+		"runs": {want: "TRIGGER", fn: func(cmd *cobra.Command) error {
+			return a.writeRuns(cmd, []client.Run{{ID: "run-1", HookID: "lint", Status: hooks.StatusFailure, ExitCode: 1, Error: "boom"}, {ID: "run-2", HookID: "lint", Status: hooks.StatusSuccess, Trigger: "pre-commit"}})
 		},
 		},
 		"changes": {want: "DIFF_BYTES", fn: func(cmd *cobra.Command) error {
@@ -264,6 +267,8 @@ func TestWriteDatabaseInspectionTables(t *testing.T) {
 		}
 		if got := out.String(); !strings.Contains(got, tt.want) {
 			t.Fatalf("%s table did not include header %q: %s", name, tt.want, got)
+		} else if name == "runs" && (!strings.Contains(got, "queue") || !strings.Contains(got, "pre-commit")) {
+			t.Fatalf("runs table did not name each run's trigger: %s", got)
 		} else if name == "snapshots" {
 			for _, notWant := range []string{"PARENT", "TREE", "parent-1", "tree-1", "0123456789abcdef"} {
 				if strings.Contains(got, notWant) {

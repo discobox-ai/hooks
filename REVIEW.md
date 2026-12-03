@@ -12,13 +12,12 @@
   socket API for mutations.
 - Use `gormdb` for DB opening and keep migrations/models compatible with SQLite
   first.
-- Preserve daemon-configured bounded parallel hook execution. A failed hook must
-  block future queued hook launches; hooks already in flight may finish.
-- Except a Git commit's pre-commit gate run (`trigger: pre-commit`): it must not
-  block, unblock, consume or add to the queue, and must never go through
-  `FinishRun`. A failed commit is the committer's to fix; letting it hold up the
-  session's file hooks, or requeueing it to run later against the working tree,
-  is the bug the gate's separate store path exists to prevent.
+- Enforce the daemon's parallelism limit when launching queued hooks. Block new
+  queue launches after a queued hook fails. Hooks already in flight may finish.
+- Run Git pre-commit gates (`trigger: pre-commit`) serially outside the queue.
+  A gate can start at capacity and counts toward the limit while running.
+  Keep gate runs out of `FinishRun` so they cannot block, unblock, consume or
+  requeue work that runs against the working tree.
 - Treat `.discobox/hooks` as repository-root relative. Resolve and validate the
   Git root before discovery or watching.
 - Respect Git ignored files before matching hooks.

@@ -35,6 +35,8 @@ tasks:
 
   test:
     desc: Run tests with the race detector
+    env:
+      HOOKS_E2E: "1"
     cmds:
       - go test {{.RACE}} {{.PACKAGES}}
 
