@@ -1405,6 +1405,196 @@ func (s *PingResponse) SetBuildID(val OptString) {
 	s.BuildID = val
 }
 
+// Ref: #/PreCommitHookResult
+type PreCommitHookResult struct {
+	HookID string    `json:"hook_id"`
+	RunID  OptString `json:"run_id"`
+	// `pending` (not started yet), `running`, `success`, `failure`, or `skipped`.
+	Status   string `json:"status"`
+	ExitCode OptInt `json:"exit_code"`
+	// Why a hook was skipped (`paused`, `globally_paused`).
+	Reason OptString `json:"reason"`
+	Error  OptString `json:"error"`
+	// The run's combined output once it finished, truncated to its last 64 KiB. The full output is in
+	// the run's logs.
+	Output OptString `json:"output"`
+}
+
+// GetHookID returns the value of HookID.
+func (s *PreCommitHookResult) GetHookID() string {
+	return s.HookID
+}
+
+// GetRunID returns the value of RunID.
+func (s *PreCommitHookResult) GetRunID() OptString {
+	return s.RunID
+}
+
+// GetStatus returns the value of Status.
+func (s *PreCommitHookResult) GetStatus() string {
+	return s.Status
+}
+
+// GetExitCode returns the value of ExitCode.
+func (s *PreCommitHookResult) GetExitCode() OptInt {
+	return s.ExitCode
+}
+
+// GetReason returns the value of Reason.
+func (s *PreCommitHookResult) GetReason() OptString {
+	return s.Reason
+}
+
+// GetError returns the value of Error.
+func (s *PreCommitHookResult) GetError() OptString {
+	return s.Error
+}
+
+// GetOutput returns the value of Output.
+func (s *PreCommitHookResult) GetOutput() OptString {
+	return s.Output
+}
+
+// SetHookID sets the value of HookID.
+func (s *PreCommitHookResult) SetHookID(val string) {
+	s.HookID = val
+}
+
+// SetRunID sets the value of RunID.
+func (s *PreCommitHookResult) SetRunID(val OptString) {
+	s.RunID = val
+}
+
+// SetStatus sets the value of Status.
+func (s *PreCommitHookResult) SetStatus(val string) {
+	s.Status = val
+}
+
+// SetExitCode sets the value of ExitCode.
+func (s *PreCommitHookResult) SetExitCode(val OptInt) {
+	s.ExitCode = val
+}
+
+// SetReason sets the value of Reason.
+func (s *PreCommitHookResult) SetReason(val OptString) {
+	s.Reason = val
+}
+
+// SetError sets the value of Error.
+func (s *PreCommitHookResult) SetError(val OptString) {
+	s.Error = val
+}
+
+// SetOutput sets the value of Output.
+func (s *PreCommitHookResult) SetOutput(val OptString) {
+	s.Output = val
+}
+
+// Ref: #/PreCommitRequest
+type PreCommitRequest struct {
+	// A gate ID the client chose, so it can repeat the request after a dropped connection. If this
+	// daemon has a gate with this ID the request waits on it and the other fields are ignored; otherwise
+	// it starts one under this ID. The daemon picks an ID when it is empty.
+	GateID OptString `json:"gate_id"`
+	// The commit's staged paths, repository-relative, deletions included.
+	StagedFiles []ChangedFile `json:"staged_files"`
+	// Tree ID written from the committer's index, exported to the hooks as DISCOBOX_INDEX_TREE.
+	IndexTree OptString `json:"index_tree"`
+}
+
+// GetGateID returns the value of GateID.
+func (s *PreCommitRequest) GetGateID() OptString {
+	return s.GateID
+}
+
+// GetStagedFiles returns the value of StagedFiles.
+func (s *PreCommitRequest) GetStagedFiles() []ChangedFile {
+	return s.StagedFiles
+}
+
+// GetIndexTree returns the value of IndexTree.
+func (s *PreCommitRequest) GetIndexTree() OptString {
+	return s.IndexTree
+}
+
+// SetGateID sets the value of GateID.
+func (s *PreCommitRequest) SetGateID(val OptString) {
+	s.GateID = val
+}
+
+// SetStagedFiles sets the value of StagedFiles.
+func (s *PreCommitRequest) SetStagedFiles(val []ChangedFile) {
+	s.StagedFiles = val
+}
+
+// SetIndexTree sets the value of IndexTree.
+func (s *PreCommitRequest) SetIndexTree(val OptString) {
+	s.IndexTree = val
+}
+
+// Ref: #/PreCommitResponse
+type PreCommitResponse struct {
+	GateID string `json:"gate_id"`
+	// False when the request's wait ended before the gate finished; repeat the request with gate_id to
+	// wait again.
+	Done bool `json:"done"`
+	// True once the gate is done and no hook failed or timed out.
+	Passed bool `json:"passed"`
+	// The gate's time ran out before every hook finished.
+	TimedOut OptBool               `json:"timed_out"`
+	Hooks    []PreCommitHookResult `json:"hooks"`
+}
+
+// GetGateID returns the value of GateID.
+func (s *PreCommitResponse) GetGateID() string {
+	return s.GateID
+}
+
+// GetDone returns the value of Done.
+func (s *PreCommitResponse) GetDone() bool {
+	return s.Done
+}
+
+// GetPassed returns the value of Passed.
+func (s *PreCommitResponse) GetPassed() bool {
+	return s.Passed
+}
+
+// GetTimedOut returns the value of TimedOut.
+func (s *PreCommitResponse) GetTimedOut() OptBool {
+	return s.TimedOut
+}
+
+// GetHooks returns the value of Hooks.
+func (s *PreCommitResponse) GetHooks() []PreCommitHookResult {
+	return s.Hooks
+}
+
+// SetGateID sets the value of GateID.
+func (s *PreCommitResponse) SetGateID(val string) {
+	s.GateID = val
+}
+
+// SetDone sets the value of Done.
+func (s *PreCommitResponse) SetDone(val bool) {
+	s.Done = val
+}
+
+// SetPassed sets the value of Passed.
+func (s *PreCommitResponse) SetPassed(val bool) {
+	s.Passed = val
+}
+
+// SetTimedOut sets the value of TimedOut.
+func (s *PreCommitResponse) SetTimedOut(val OptBool) {
+	s.TimedOut = val
+}
+
+// SetHooks sets the value of Hooks.
+func (s *PreCommitResponse) SetHooks(val []PreCommitHookResult) {
+	s.Hooks = val
+}
+
 // Ref: #/QueueResponse
 type QueueResponse struct {
 	Queue []QueuedHook `json:"queue"`
@@ -1522,8 +1712,11 @@ type Run struct {
 	ChangedFiles []ChangedFile `json:"changed_files"`
 	ChangeIds    []string      `json:"change_ids"`
 	Error        OptString     `json:"error"`
-	StartedAt    time.Time     `json:"started_at"`
-	FinishedAt   OptDateTime   `json:"finished_at"`
+	// What started the run: empty for the hook queue (file changes and run requests), `pre-commit` for a
+	// Git commit's pre-commit gate.
+	Trigger    OptString   `json:"trigger"`
+	StartedAt  time.Time   `json:"started_at"`
+	FinishedAt OptDateTime `json:"finished_at"`
 }
 
 // GetID returns the value of ID.
@@ -1564,6 +1757,11 @@ func (s *Run) GetChangeIds() []string {
 // GetError returns the value of Error.
 func (s *Run) GetError() OptString {
 	return s.Error
+}
+
+// GetTrigger returns the value of Trigger.
+func (s *Run) GetTrigger() OptString {
+	return s.Trigger
 }
 
 // GetStartedAt returns the value of StartedAt.
@@ -1614,6 +1812,11 @@ func (s *Run) SetChangeIds(val []string) {
 // SetError sets the value of Error.
 func (s *Run) SetError(val OptString) {
 	s.Error = val
+}
+
+// SetTrigger sets the value of Trigger.
+func (s *Run) SetTrigger(val OptString) {
+	s.Trigger = val
 }
 
 // SetStartedAt sets the value of StartedAt.

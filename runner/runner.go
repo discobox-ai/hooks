@@ -54,6 +54,11 @@ type Request struct {
 	ChangedFiles     []string
 	ChangedFilesJSON string
 
+	// IndexTree is the tree ID written from the committer's index for a
+	// pre-commit gate run, exported as DISCOBOX_INDEX_TREE. It is empty for
+	// every other run.
+	IndexTree string
+
 	DBPath     string
 	SocketPath string
 
@@ -223,6 +228,7 @@ func BuildEnv(req Request, changedFilesJSON string) []string {
 		"DISCOBOX_CHANGED_FILES_JSON": changedFilesJSON,
 		"DISCOBOX_DB_PATH":            req.DBPath,
 		"DISCOBOX_SOCKET_PATH":        req.SocketPath,
+		"DISCOBOX_INDEX_TREE":         req.IndexTree,
 	}
 	contractOrder := []string{
 		"DISCOBOX_SESSION_ID",
@@ -238,6 +244,7 @@ func BuildEnv(req Request, changedFilesJSON string) []string {
 		"DISCOBOX_CHANGED_FILES_JSON",
 		"DISCOBOX_DB_PATH",
 		"DISCOBOX_SOCKET_PATH",
+		"DISCOBOX_INDEX_TREE",
 	}
 	for _, k := range contractOrder {
 		put(k, contract[k])

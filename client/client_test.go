@@ -393,3 +393,36 @@ func TestResponseErrorUsesJSONMessage(t *testing.T) {
 func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
+
+func TestPreCommitRequestShape(t *testing.T) {
+	sock := filepath.Join(shorttmp.Dir(t), "daemon.sock")
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	srv := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/pre-commit" || r.URL.Query().Get("timeout_seconds") != "90" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		}
+		var req PreCommitRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if req.GateID != "g1" || req.IndexTree != "tree1" || len(req.StagedFiles) != 1 || req.StagedFiles[0].Path != "a.go" {
+			t.Errorf("unexpected body %+v", req)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		writeTestJSON(t, w, PreCommitResponse{GateID: "g1", Done: true, Passed: true, Hooks: []PreCommitHookResult{{HookID: "lint", Status: "success"}}})
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+
+	resp, err := New(sock).PreCommit(context.Background(), PreCommitRequest{GateID: "g1", IndexTree: "tree1", StagedFiles: []ChangedFile{{Path: "a.go", Kind: "modified"}}}, 90*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.GateID != "g1" || !resp.Passed || len(resp.Hooks) != 1 {
+		t.Fatalf("response = %+v", resp)
+	}
+}

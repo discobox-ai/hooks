@@ -111,6 +111,7 @@ func (s *Service) ListRuns(ctx context.Context, req model.RunListRequest) ([]mod
 			ChangedFiles: changedFilesToAPI(row.ChangedFiles),
 			ChangeIDs:    row.ChangeIDs,
 			Error:        row.Error,
+			Trigger:      row.Trigger,
 			StartedAt:    row.StartedAt,
 			FinishedAt:   row.FinishedAt,
 		})

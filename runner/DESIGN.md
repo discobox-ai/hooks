@@ -52,6 +52,9 @@ Runner owns public hook environment variables such as:
 - `DISCOBOX_CHANGED_FILES_JSON`
 - `DISCOBOX_DB_PATH`
 - `DISCOBOX_SOCKET_PATH`
+- `DISCOBOX_INDEX_TREE`: for a pre-commit gate run, the tree ID written from
+  the committer's index, so a hook can read exactly what is being committed
+  (`git show <tree>:<path>`, `git diff <tree>`). Empty for every other run.
 
 Do not expose secrets unless a future explicit credential policy is added.
 

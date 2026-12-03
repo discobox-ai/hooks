@@ -89,17 +89,24 @@ func (HookStatus) TableName() string { return "hook_statuses" }
 
 // HookRun stores one hook run-history row.
 type HookRun struct {
-	ID           string     `gorm:"primaryKey" json:"id"`
-	InvocationID string     `gorm:"index" json:"invocation_id,omitempty"`
-	HookID       string     `gorm:"index" json:"hook_id"`
-	Status       string     `gorm:"index" json:"status"`
-	ExitCode     int        `json:"exit_code"`
-	ChangedFiles []byte     `gorm:"type:json" json:"-"`
-	ChangeIDs    []byte     `gorm:"type:json" json:"-"`
-	Error        string     `json:"error,omitempty"`
-	StartedAt    time.Time  `gorm:"index" json:"started_at"`
-	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+	ID           string `gorm:"primaryKey" json:"id"`
+	InvocationID string `gorm:"index" json:"invocation_id,omitempty"`
+	HookID       string `gorm:"index" json:"hook_id"`
+	Status       string `gorm:"index" json:"status"`
+	ExitCode     int    `json:"exit_code"`
+	ChangedFiles []byte `gorm:"type:json" json:"-"`
+	ChangeIDs    []byte `gorm:"type:json" json:"-"`
+	Error        string `json:"error,omitempty"`
+	// Trigger says what started the run: empty for the hook queue (file
+	// changes and run requests), RunTriggerPreCommit for a Git commit's gate.
+	Trigger    string     `gorm:"index;not null;default:''" json:"trigger,omitempty"`
+	StartedAt  time.Time  `gorm:"index" json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
+
+// RunTriggerPreCommit marks a run started by a Git commit's pre-commit gate.
+// Such runs never come from or go back to the hook queue.
+const RunTriggerPreCommit = "pre-commit"
 
 func (HookRun) TableName() string              { return "hook_runs" }
 func (r *HookRun) BeforeCreate(*gorm.DB) error { return ensureGeneratedID(&r.ID, "hkrun") }

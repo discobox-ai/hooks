@@ -831,6 +831,99 @@ func decodeHooksOutputParams(args [1]string, argsEscaped bool, r *http.Request) 
 	return params, nil
 }
 
+// HooksPreCommitParams is parameters of hooks-pre-commit operation.
+type HooksPreCommitParams struct {
+	// For a new gate, how long its hooks may run (hooks still running then are stopped and fail the
+	// gate) and how long this request waits (a wait that reaches the deadline allows a few seconds more
+	// for the gate to record the hook it stopped). For an existing gate, how long this request waits.
+	// Defaults to 600.
+	TimeoutSeconds OptInt `json:",omitempty,omitzero"`
+}
+
+func unpackHooksPreCommitParams(packed middleware.Parameters) (params HooksPreCommitParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "timeout_seconds",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.TimeoutSeconds = v.(OptInt)
+		}
+	}
+	return params
+}
+
+func decodeHooksPreCommitParams(args [0]string, argsEscaped bool, r *http.Request) (params HooksPreCommitParams, _ error) {
+	q := uri.NewQueryDecoder(r.URL.Query())
+	// Decode query: timeout_seconds.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "timeout_seconds",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTimeoutSecondsVal int
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToInt(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTimeoutSecondsVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.TimeoutSeconds.SetTo(paramsDotTimeoutSecondsVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.TimeoutSeconds.Get(); ok {
+					if err := func() error {
+						if err := (validate.Int{
+							MinSet:        true,
+							Min:           0,
+							MaxSet:        false,
+							Max:           0,
+							MinExclusive:  false,
+							MaxExclusive:  false,
+							MultipleOfSet: false,
+							MultipleOf:    0,
+							Pattern:       nil,
+						}).Validate(int64(value)); err != nil {
+							return errors.Wrap(err, "int")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "timeout_seconds",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // HooksRunHookParams is parameters of hooks-run-hook operation.
 type HooksRunHookParams struct {
 	HookId string

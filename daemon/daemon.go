@@ -122,6 +122,9 @@ type runtimeState struct {
 	snapshotSignal  chan struct{}
 	lspClients      map[string]*lspRuntime
 	pendingLSP      map[string]time.Time
+
+	// gates holds the Git pre-commit gates this daemon has started.
+	gates preCommitGates
 }
 
 func newRuntime(ctx context.Context, cfg Config) (*runtimeState, error) {
@@ -401,7 +404,7 @@ func (r *runtimeState) serve() {
 
 func (r *runtimeState) generatedRoutes() (http.Handler, error) {
 	generated, err := hookapigen.NewServer(
-		&generatedHandler{manager: r.manager, wait: r.wait, flushChanges: r.flushForRequest},
+		&generatedHandler{manager: r.manager, wait: r.wait, flushChanges: r.flushForRequest, preCommit: r.preCommit},
 		hookapigen.WithNotFound(func(w http.ResponseWriter, req *http.Request) { http.NotFound(w, req) }),
 		hookapigen.WithMethodNotAllowed(func(w http.ResponseWriter, _ *http.Request, _ string) { methodNotAllowed(w) }),
 	)
@@ -588,7 +591,11 @@ func (r *runtimeState) startOneAsync() bool {
 	if !ok {
 		return false
 	}
-	r.manager.SetHookRunning(h.ID, true)
+	// A pre-commit gate may have taken the hook since nextRunnable looked. The
+	// gate signals the drain loop when it lets go, so the item runs then.
+	if !r.manager.TryAcquireHook(h.ID) {
+		return false
+	}
 	r.touch()
 	go func() {
 		res := r.runHook(r.ctx, h, pending.ChangedFiles, pending.ChangeIDs)
@@ -1498,7 +1505,7 @@ func trimTrailingCR(b []byte) []byte {
 	return b
 }
 func (r *runtimeState) isIdle() bool {
-	if atomic.LoadInt64(&r.activeRequests) != 0 {
+	if atomic.LoadInt64(&r.activeRequests) != 0 || r.gates.active() {
 		return false
 	}
 	r.expireStalePendingLSP(r.ctx)

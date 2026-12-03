@@ -103,6 +103,19 @@ func (UnimplementedHandler) HooksPing(ctx context.Context) (r *PingResponse, _ e
 	return r, ht.ErrNotImplemented
 }
 
+// HooksPreCommit implements hooks-pre-commit operation.
+//
+// Starts a pre-commit gate: every pre-commit script hook whose pattern matches a staged path (or
+// that has no pattern) runs once, outside the hook queue, one at a time. A new gate starts after the
+// previous one finishes. The request returns when the gate is done or its wait ends. Repeating a
+// request with the same gate_id waits on that gate while the daemon has it, and starts it again
+// after a daemon restart.
+//
+// POST /pre-commit
+func (UnimplementedHandler) HooksPreCommit(ctx context.Context, req *PreCommitRequest, params HooksPreCommitParams) (r *PreCommitResponse, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // HooksRunHook implements hooks-run-hook operation.
 //
 // Request a hook run.

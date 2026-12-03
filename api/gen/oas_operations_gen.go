@@ -16,6 +16,7 @@ const (
 	HooksListSnapshotsOperation    OperationName = "HooksListSnapshots"
 	HooksOutputOperation           OperationName = "HooksOutput"
 	HooksPingOperation             OperationName = "HooksPing"
+	HooksPreCommitOperation        OperationName = "HooksPreCommit"
 	HooksRunHookOperation          OperationName = "HooksRunHook"
 	HooksSetExecutionOperation     OperationName = "HooksSetExecution"
 	HooksSetHookExecutionOperation OperationName = "HooksSetHookExecution"
