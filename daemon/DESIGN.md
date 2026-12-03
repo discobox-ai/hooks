@@ -209,6 +209,11 @@ the snapshot payload. The daemon emits `workspace.snapshot.created` and
 `workspace.snapshot.failed` audit events for successful and failed capture
 attempts.
 
+Before it creates or resets anything, the daemon checks its socket path against
+the platform's Unix socket limit (`SocketPathLimit`) and fails with a
+`SocketPathTooLongError` when it can never be bound, instead of the opaque
+`bind: invalid argument` a listen would give.
+
 Snapshot capture temporary files live under the session runtime directory, not
 the process-global OS temp root. Daemon startup removes and recreates that
 session temp directory before any capture can run, so stale temporary indexes or
