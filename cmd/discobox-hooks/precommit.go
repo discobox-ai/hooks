@@ -409,15 +409,6 @@ func (a *app) newUninstallPreCommitCommand() *cobra.Command {
 	}
 }
 
-// repoRootPath resolves the repository root the way sessionPaths does.
-func (a *app) repoRootPath(ctx context.Context) (string, error) {
-	paths, err := a.sessionPaths(ctx)
-	if err != nil {
-		return "", err
-	}
-	return paths.RepoRoot, nil
-}
-
 // gitPreCommitHookPath returns where Git looks for the repository's
 // pre-commit hook. It follows core.hooksPath, and every worktree shares it.
 func gitPreCommitHookPath(ctx context.Context, repoRoot string) (string, error) {

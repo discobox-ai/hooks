@@ -32,3 +32,6 @@
   event literals.
 - Update `DESIGN.md` for architecture or data model changes. It describes
   current behaviour only; plans and open questions belong in issues.
+- Resolve only the Git root for pre-commit hook installation and removal.
+  Socket validation during the #27 rebase blocked both operations when the
+  runtime path was too long.
