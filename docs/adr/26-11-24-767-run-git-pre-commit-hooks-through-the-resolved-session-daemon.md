@@ -1,7 +1,8 @@
 # 26-11-24-767 — Run Git pre-commit hooks through the committer's resolved session daemon, as a synchronous gate outside the file-hook queue
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-11-24
+- Accepted by the owner by merging #14, 2026-11-25
 
 ## Context
 
