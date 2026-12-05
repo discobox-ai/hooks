@@ -189,7 +189,7 @@ a session's state directory leaves it behind today.
   doesn't lock (#19). This decision doesn't change either. Both block "works on
   Windows", independently of the socket path.
 
-## Open (for implementation)
+## Deferred
 
 - When to remove the legacy-path probe in step 5. One release after this
   ships is the expected answer, but it isn't decided here.

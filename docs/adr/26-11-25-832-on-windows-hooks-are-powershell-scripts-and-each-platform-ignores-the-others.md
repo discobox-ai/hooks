@@ -212,7 +212,7 @@ Other facts the decision depends on:
   updated with the implementation.
 - "Passes on Windows CI" depends on the Windows CI job that #12 adds.
 
-## Open (for implementation)
+## Deferred
 
 - Whether `engine: ai` prompt files (`.md`) stay visible on Windows as an
   exception to step 1. They're never started, so step 1's reason doesn't apply
