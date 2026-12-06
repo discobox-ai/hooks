@@ -92,6 +92,18 @@ func TestRestoredWatchedSnapshotReportsContentChangedWhileStopped(t *testing.T) 
 		t.Fatal(err)
 	}
 
+	// Force a parent-directory mtime change independently of how the
+	// filesystem updates directory metadata when a child is edited.
+	dir := filepath.Dir(path)
+	dirInfo, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirTime := dirInfo.ModTime().Add(time.Minute)
+	if err := os.Chtimes(dir, dirTime, dirTime); err != nil {
+		t.Fatal(err)
+	}
+
 	restored, err := s.LoadWatchedSnapshot(ctx)
 	if err != nil {
 		t.Fatalf("load snapshot: %v", err)
