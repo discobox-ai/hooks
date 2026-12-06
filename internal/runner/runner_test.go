@@ -82,7 +82,12 @@ printf 'stderr-line\n' >&2
 	if res.ExitCode != 0 {
 		t.Fatalf("ExitCode = %d, want 0", res.ExitCode)
 	}
-	if !strings.Contains(res.Output, "cwd="+repo) || !strings.Contains(res.Output, "session=s1") || !strings.Contains(res.Output, "stderr-line") {
+	cwdOutput, wantCWD := res.Output, "cwd="+repo
+	if runtime.GOOS == "windows" {
+		// PowerShell can report the same working directory with different casing.
+		cwdOutput, wantCWD = strings.ToLower(cwdOutput), strings.ToLower(wantCWD)
+	}
+	if !strings.Contains(cwdOutput, wantCWD) || !strings.Contains(res.Output, "session=s1") || !strings.Contains(res.Output, "stderr-line") {
 		t.Fatalf("Output missing expected combined content: %q", res.Output)
 	}
 }
