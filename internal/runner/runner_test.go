@@ -82,12 +82,24 @@ printf 'stderr-line\n' >&2
 	if res.ExitCode != 0 {
 		t.Fatalf("ExitCode = %d, want 0", res.ExitCode)
 	}
-	cwdOutput, wantCWD := res.Output, "cwd="+repo
-	if runtime.GOOS == "windows" {
-		// PowerShell can report the same working directory with different casing.
-		cwdOutput, wantCWD = strings.ToLower(cwdOutput), strings.ToLower(wantCWD)
+	cwdLine, _, _ := strings.Cut(res.Output, "\n")
+	cwd, found := strings.CutPrefix(strings.TrimSuffix(cwdLine, "\r"), "cwd=")
+	if !found {
+		t.Fatalf("Output missing working directory: %q", res.Output)
 	}
-	if !strings.Contains(cwdOutput, wantCWD) || !strings.Contains(res.Output, "session=s1") || !strings.Contains(res.Output, "stderr-line") {
+	// Windows can report the same directory with a different spelling.
+	gotDir, err := os.Stat(cwd)
+	if err != nil {
+		t.Fatalf("stat reported working directory %q: %v", cwd, err)
+	}
+	wantDir, err := os.Stat(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(gotDir, wantDir) {
+		t.Fatalf("Working directory = %q, want %q", cwd, repo)
+	}
+	if !strings.Contains(res.Output, "session=s1") || !strings.Contains(res.Output, "stderr-line") {
 		t.Fatalf("Output missing expected combined content: %q", res.Output)
 	}
 }
