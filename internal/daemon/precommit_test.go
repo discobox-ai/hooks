@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,9 @@ func newPreCommitRuntime(ctx context.Context, t *testing.T, repo string, hooksLi
 // preCommitHook writes an executable hook whose body is script.
 func preCommitHook(t *testing.T, repo, id, pattern, script string) hooks.Hook {
 	t.Helper()
-	requireExecutableHooks(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("pre-commit fixture uses a POSIX shell script")
+	}
 	path := filepath.Join(repo, id+".sh")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 		t.Fatal(err)

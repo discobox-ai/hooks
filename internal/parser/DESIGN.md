@@ -194,21 +194,17 @@ them when Git commits (root `DESIGN.md` § Pre-Commit Integration).
 
 Default engine. Script hooks must have:
 
-- a shebang as the first line, unless the file is a `.ps1` hook
-- executable bit on Unix, unless the file is a `.ps1` hook
 - valid front matter
+- a first-line shebang and, on Unix, the executable bit. PowerShell hooks need neither.
 
-The file form determines validation. The runner starts the hook from the Git
-root using [hooklaunch](../hooklaunch/DESIGN.md#starting-a-hook).
+The runner starts hooks from the Git root via [hooklaunch](../hooklaunch/DESIGN.md#starting-a-hook).
 
 ### `lsp`
 
-LSP hooks are scripts that start a language server over stdio. They follow the
-script engine's shebang and executable-bit rules, `.ps1` hooks included. A
-`.ps1` LSP hook should start its server with PowerShell's own stdin and stdout
-(`Start-Process -NoNewWindow -Wait`), so the LSP stream is not re-encoded on
-its way through the script. They
-must use `type: file`, declare a `pattern`, and set `language_id`. The daemon
+LSP hooks start a language server over stdio and follow the script engine's
+file validation rules. Use `Start-Process -NoNewWindow -Wait` in PowerShell to
+pass stdio through without re-encoding. LSP hooks require `type: file`,
+`pattern`, and `language_id`. The daemon
 starts the script as a long-lived language server client session and sends
 matching file changes through LSP notifications. Diagnostics are persisted as
 current hook diagnostics and update hook status directly; LSP hooks do not enter
@@ -296,9 +292,7 @@ Fail discovery for a hook file when:
 - `engine` is unsupported
 - `type: file` lacks `pattern`
 - `phase` is non-empty and not `review`
-- `engine: script` or `engine: lsp` lacks a shebang, except a `.ps1` hook
-- `engine: script` or `engine: lsp` is not executable on Unix, except a `.ps1`
-  hook
+- a script or LSP hook fails the shebang or executable-bit rules above
 - the filename cannot produce a stable ID
 
 Do not fail discovery merely because no hooks directory exists; return an empty
