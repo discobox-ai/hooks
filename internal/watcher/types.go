@@ -138,6 +138,10 @@ func sameEntry(a, b Entry) bool {
 	if a.Path != b.Path || a.IsDir != b.IsDir || a.Mode != b.Mode {
 		return false
 	}
+	if a.IsDir {
+		// Children are diffed independently of directory size and timestamps.
+		return true
+	}
 	if a.Mode.IsRegular() {
 		// Compare content, not mtime: many tools rewrite regular files (go.sum,
 		// go.work, formatter output) with identical bytes but a new mtime, which
@@ -149,7 +153,7 @@ func sameEntry(a, b Entry) bool {
 		// persist hashes, or a file that could not be read. Fall back to size
 		// and mtime rather than reporting every such file as modified.
 	}
-	// Non-regular files (directories, symlinks) carry no content hash; fall back
+	// Symlinks and other special files carry no content hash; fall back
 	// to size and mtime metadata.
 	return a.Size == b.Size && a.ModTime.Equal(b.ModTime)
 }

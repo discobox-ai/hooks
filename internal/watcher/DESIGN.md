@@ -61,6 +61,10 @@ created, modified, and deleted changes that happened while the daemon was
 stopped. Emitted batches include the new full snapshot so the daemon can replace
 the checkpoint after processing.
 
+Directory entries are compared by path, type, and mode. The watcher diffs
+children independently, so parent directory size and mtime changes do not
+produce an additional modification.
+
 Regular files are compared by size and content hash, and the checkpoint carries
 each entry's `Hash` so a restart compares content too: a file rewritten with
 identical bytes while the daemon was stopped is not reported. When either side

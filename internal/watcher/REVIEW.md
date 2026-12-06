@@ -8,3 +8,6 @@
   subtree's previous entries forward. Returning a walk error drops the whole
   rescan (no change is seen anywhere), and dropping the entries reports every
   file under an unreadable directory as deleted.
+- Ignore directory size and mtime when diffing snapshots. Directory metadata
+  can change independently of the watched files, causing false modifications
+  when comparing against a persisted checkpoint.
