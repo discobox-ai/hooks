@@ -5,6 +5,10 @@
   `TestPublicPackagesImportNothingInternal` guards it. It was broken once by
   `pkg/api/model` exposing `internal/models.Status` when the packages moved
   into `pkg/` and `internal/` (#4).
+- Keep hook pattern semantics in `pkg/hooks` (`MatchPattern`,
+  `Hook.MatchesPath`) and have `internal/matcher` call them. Programs outside
+  the module check their hooks' patterns through them, and a second copy would
+  let those checks drift from what the daemon runs.
 - Keep this module standalone. Do not import server internals, control-plane DTOs,
   or Discobot `harness-go` packages.
 - Preserve session scoping: one daemon/socket/database namespace per session.

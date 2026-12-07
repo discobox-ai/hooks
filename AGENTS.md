@@ -8,8 +8,10 @@
 - The root holds only top-level containers (`cmd`, `pkg`, `internal`, `docs`,
   `test`, `scripts`), never packages.
 - `cmd/discobox-hooks`: the `discobox-hooks` binary.
-- `pkg`: packages other programs may import: `pkg/hooks` (hook model),
-  `pkg/api` (socket OpenAPI contract and DTOs) and `pkg/client` (socket client).
+- `pkg`: packages other programs may import: `pkg/hooks` (hook model and
+  pattern matching), `pkg/parser` (hook file format and discovery),
+  `pkg/hooklaunch` (each platform's hook file forms), `pkg/api` (socket
+  OpenAPI contract and DTOs) and `pkg/client` (socket client).
 - `internal`: packages private to hooks: the daemon and everything it runs on,
   and `internal/cmd/genmodelaliases`, a code generator.
 - `docs`: user/developer documentation and ADRs (`docs/adr`).

@@ -59,14 +59,14 @@ that share a database share a daemon.
 
 | Package/path | Ownership |
 | --- | --- |
-| [`pkg/hooks`](pkg/hooks) | Public hook model and orchestration-facing types shared across subpackages. |
+| [`pkg/hooks`](pkg/hooks) | Public hook model, orchestration-facing types shared across subpackages, and hook pattern matching (`MatchPattern`, `Hook.MatchesPath`). |
+| [`pkg/parser`](pkg/parser/DESIGN.md) | Hook file format, front matter parsing, discovery, validation, and metadata normalization. |
+| [`pkg/hooklaunch`](pkg/hooklaunch/DESIGN.md) | Each platform's hook file forms and how they start. |
 | [`pkg/api`](pkg/api/DESIGN.md) | Unix-socket OpenAPI contract, generated API scaffolding, generated core-model aliases, request/response DTOs, and the audit event type catalog shared by daemon, manager, service, client, and CLI. |
 | [`pkg/client`](pkg/client/DESIGN.md) | Unix-socket client used by CLI and future integrations. |
 | [`internal/models`](internal/models/DESIGN.md) | GORM database models and storage-facing value types. |
-| [`internal/parser`](internal/parser/DESIGN.md) | Hook file format, front matter parsing, discovery, validation, and metadata normalization. |
-| [`internal/matcher`](internal/matcher/DESIGN.md) | Git-ignore filtering, glob matching, and changed-file-to-hook mapping. |
+| [`internal/matcher`](internal/matcher/DESIGN.md) | Git-ignore filtering and changed-file-to-hook mapping, over `pkg/hooks` pattern matching. |
 | [`internal/watcher`](internal/watcher/DESIGN.md) | Stable filesystem change detection from the Git root. |
-| [`internal/hooklaunch`](internal/hooklaunch/DESIGN.md) | Each platform's hook file forms and how they start. |
 | [`internal/runner`](internal/runner/DESIGN.md) | Single hook process execution, environment construction, timeout, and output capture. |
 | [`internal/processhelper`](internal/processhelper/DESIGN.md) | Reusable self-reexec stdio helper for tying child process trees to parent liveness. |
 | [`internal/store`](internal/store/DESIGN.md) | GORM-backed session persistence, migrations, statuses, queue, and run history. |
@@ -88,7 +88,7 @@ transport.
 ## Hook Discovery
 
 Discovery reads non-hidden files directly under `.discobox/hooks` and delegates
-file-format details to [`internal/parser/DESIGN.md`](internal/parser/DESIGN.md). At this level, the
+file-format details to [`pkg/parser/DESIGN.md`](pkg/parser/DESIGN.md). At this level, the
 important contracts are:
 
 - `.discobox/hooks` is repository-root relative.

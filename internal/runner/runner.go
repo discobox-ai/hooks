@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/discobox-ai/hooks/internal/hooklaunch"
+	"github.com/discobox-ai/hooks/pkg/hooklaunch"
 )
 
 const (

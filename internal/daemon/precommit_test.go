@@ -11,11 +11,11 @@ import (
 
 	"github.com/discobox-ai/hooks/internal/manager"
 	"github.com/discobox-ai/hooks/internal/models"
-	"github.com/discobox-ai/hooks/internal/parser"
 	hookstore "github.com/discobox-ai/hooks/internal/store"
 	"github.com/discobox-ai/hooks/internal/watcher"
 	"github.com/discobox-ai/hooks/pkg/api/model"
 	"github.com/discobox-ai/hooks/pkg/hooks"
+	"github.com/discobox-ai/hooks/pkg/parser"
 )
 
 // newPreCommitRuntime builds a runtime over hooksList, with no loops running

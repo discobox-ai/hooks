@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
-	"github.com/discobox-ai/hooks/internal/hooklaunch"
 	"github.com/discobox-ai/hooks/internal/processhelper"
+	"github.com/discobox-ai/hooks/pkg/hooklaunch"
 )
 
 // Diagnostic is a normalized LSP diagnostic.

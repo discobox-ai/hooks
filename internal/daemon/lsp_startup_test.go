@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"github.com/discobox-ai/hooks/internal/manager"
-	"github.com/discobox-ai/hooks/internal/parser"
 	"github.com/discobox-ai/hooks/internal/processhelper"
 	"github.com/discobox-ai/hooks/internal/store"
 	"github.com/discobox-ai/hooks/internal/watcher"
 	hooks "github.com/discobox-ai/hooks/pkg/hooks"
+	"github.com/discobox-ai/hooks/pkg/parser"
 )
 
 func TestMain(m *testing.M) {

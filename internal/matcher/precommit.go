@@ -39,7 +39,7 @@ func MatchPreCommit(hookDefs []hooks.Hook, staged []watcher.Change, globalIgnore
 		if p == "." || p == ".." || strings.HasPrefix(p, "../") || path.IsAbs(p) {
 			continue
 		}
-		ignored, err := matchAny(globalIgnore, p)
+		ignored, err := hooks.MatchAnyPattern(globalIgnore, p)
 		if err != nil {
 			return nil, fmt.Errorf("global ignore: %w", err)
 		}
@@ -61,18 +61,11 @@ func MatchPreCommit(hookDefs []hooks.Hook, staged []watcher.Change, globalIgnore
 		}
 		matched := make([]watcher.Change, 0)
 		for _, ch := range kept {
-			ok, err := matchPattern(hook.Pattern, ch.Path)
+			ok, err := hook.MatchesPath(ch.Path)
 			if err != nil {
-				return nil, fmt.Errorf("hook %s pattern %q: %w", hook.ID, hook.Pattern, err)
+				return nil, fmt.Errorf("hook %s: %w", hook.ID, err)
 			}
-			if !ok {
-				continue
-			}
-			ignored, err := matchAny(hook.Ignore, ch.Path)
-			if err != nil {
-				return nil, fmt.Errorf("hook %s ignore: %w", hook.ID, err)
-			}
-			if !ignored {
+			if ok {
 				matched = append(matched, ch)
 			}
 		}

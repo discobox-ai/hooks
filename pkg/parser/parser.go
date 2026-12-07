@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/discobox-ai/hooks/internal/hooklaunch"
+	"github.com/discobox-ai/hooks/pkg/hooklaunch"
 	hooks "github.com/discobox-ai/hooks/pkg/hooks"
 	"github.com/discobox-ai/x/frontmatter"
 )
