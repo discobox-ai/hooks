@@ -50,6 +50,11 @@ the hooks daemon assumes Git-root operation.
 
 ## Pattern Semantics
 
+The match itself is `pkg/hooks`' `MatchPattern`, `MatchAnyPattern` and
+`Hook.MatchesPath`, public so that programs outside this module check patterns
+exactly as the daemon applies them. This package adds Git-ignore, global ignore,
+path normalization and ordering around it.
+
 Patterns match repository-relative paths with `/` separators. The target syntax is
 Discobot-compatible glob matching:
 

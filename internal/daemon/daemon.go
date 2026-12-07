@@ -21,13 +21,13 @@ import (
 	"github.com/discobox-ai/hooks/internal/manager"
 	"github.com/discobox-ai/hooks/internal/matcher"
 	"github.com/discobox-ai/hooks/internal/models"
-	"github.com/discobox-ai/hooks/internal/parser"
 	"github.com/discobox-ai/hooks/internal/runner"
 	"github.com/discobox-ai/hooks/internal/store"
 	"github.com/discobox-ai/hooks/internal/watcher"
 	hookapigen "github.com/discobox-ai/hooks/pkg/api/gen"
 	"github.com/discobox-ai/hooks/pkg/api/model"
 	hooks "github.com/discobox-ai/hooks/pkg/hooks"
+	"github.com/discobox-ai/hooks/pkg/parser"
 	"gorm.io/gorm/logger"
 )
 

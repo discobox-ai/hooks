@@ -21,12 +21,12 @@ import (
 	"github.com/discobox-ai/hooks/internal/lspclient"
 	"github.com/discobox-ai/hooks/internal/manager"
 	"github.com/discobox-ai/hooks/internal/models"
-	"github.com/discobox-ai/hooks/internal/parser"
 	hookstore "github.com/discobox-ai/hooks/internal/store"
 	"github.com/discobox-ai/hooks/internal/watcher"
 	hookapigen "github.com/discobox-ai/hooks/pkg/api/gen"
 	"github.com/discobox-ai/hooks/pkg/api/model"
 	hooks "github.com/discobox-ai/hooks/pkg/hooks"
+	"github.com/discobox-ai/hooks/pkg/parser"
 	"github.com/discobox-ai/x/shorttmp"
 )
 

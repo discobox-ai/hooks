@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bmatcuk/doublestar/v4"
 	"github.com/discobox-ai/hooks/internal/watcher"
 	hooks "github.com/discobox-ai/hooks/pkg/hooks"
 )
@@ -93,7 +92,7 @@ func Match(repoRoot string, hookDefs []hooks.Hook, changes []watcher.Change, glo
 	if len(globalIgnore) > 0 {
 		kept := normalized[:0]
 		for _, ch := range normalized {
-			ignored, err := matchAny(globalIgnore, ch.Path)
+			ignored, err := hooks.MatchAnyPattern(globalIgnore, ch.Path)
 			if err != nil {
 				return nil, fmt.Errorf("global ignore: %w", err)
 			}
@@ -113,21 +112,13 @@ func Match(repoRoot string, hookDefs []hooks.Hook, changes []watcher.Change, glo
 		}
 		matched := make([]watcher.Change, 0)
 		for _, ch := range normalized {
-			ok, err := matchPattern(hook.Pattern, ch.Path)
+			ok, err := hook.MatchesPath(ch.Path)
 			if err != nil {
-				return nil, fmt.Errorf("hook %s pattern %q: %w", hook.ID, hook.Pattern, err)
+				return nil, fmt.Errorf("hook %s: %w", hook.ID, err)
 			}
-			if !ok {
-				continue
+			if ok {
+				matched = append(matched, ch)
 			}
-			ignored, err := matchAny(hook.Ignore, ch.Path)
-			if err != nil {
-				return nil, fmt.Errorf("hook %s ignore: %w", hook.ID, err)
-			}
-			if ignored {
-				continue
-			}
-			matched = append(matched, ch)
 		}
 		if len(matched) == 0 {
 			continue
@@ -199,37 +190,6 @@ func sortChanges(changes []watcher.Change) {
 		}
 		return changes[i].Path < changes[j].Path
 	})
-}
-
-func matchAny(patterns []string, path string) (bool, error) {
-	for _, pattern := range patterns {
-		ok, err := matchPattern(pattern, path)
-		if err != nil {
-			return false, err
-		}
-		if ok {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func matchPattern(pattern, path string) (bool, error) {
-	pattern = filepath.ToSlash(strings.TrimSpace(pattern))
-	if pattern == "" {
-		return false, nil
-	}
-	path = filepath.ToSlash(path)
-	ok, err := doublestar.Match(pattern, path)
-	if err != nil || ok {
-		return ok, err
-	}
-	// Discobot/picomatch-compatible convenience: a trailing /** pattern also
-	// matches the directory itself.
-	if dir, ok := strings.CutSuffix(pattern, "/**"); ok {
-		return doublestar.Match(dir, path)
-	}
-	return false, nil
 }
 
 // GitIgnored returns paths ignored by Git ignore rules for repoRoot.
