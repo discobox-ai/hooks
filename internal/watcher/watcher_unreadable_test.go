@@ -103,8 +103,9 @@ func TestWatcherKeepsEntriesOfDirectoryThatBecomesUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(locked, "inside.go"), []byte("package inside // changed\n"))
-	batch = waitForBatchAllowingErrors(t, w, 2*time.Second)
-	assertChange(t, batch, "locked/inside.go", Modified)
+	// The directory's own mode change can land in a batch of its own before the
+	// write does, so wait for the batch that carries the write.
+	waitForChangeAllowingErrors(t, w, "locked/inside.go", Modified, 2*time.Second)
 }
 
 // An unreadable directory is reported once while it stays unreadable, not on
@@ -183,6 +184,31 @@ func waitForBatchAllowingErrors(t *testing.T, w *Watcher, timeout time.Duration)
 		case <-w.Errors():
 		case <-deadline:
 			t.Fatal("timed out waiting for batch")
+		}
+	}
+}
+
+// waitForChangeAllowingErrors reads batches, ignoring errors, until one holds
+// a change of kind to path.
+func waitForChangeAllowingErrors(t *testing.T, w *Watcher, path string, kind ChangeKind, timeout time.Duration) {
+	t.Helper()
+	deadline := time.After(timeout)
+	var seen []Change
+	for {
+		select {
+		case batch, ok := <-w.Batches():
+			if !ok {
+				t.Fatal("batches channel closed")
+			}
+			for _, change := range batch.Changes {
+				if change.Path == path && change.Kind == kind {
+					return
+				}
+			}
+			seen = append(seen, batch.Changes...)
+		case <-w.Errors():
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s change for %q; saw %#v", kind, path, seen)
 		}
 	}
 }
