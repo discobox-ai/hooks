@@ -22,6 +22,8 @@ The helper treats its stdin as both:
 When stdin reaches EOF, the helper closes child stdin, sends a graceful
 termination signal where the platform supports one, waits for the configured
 grace period, then force-kills the child process tree if it is still running.
+A stalled child stdin write also triggers cleanup after ten seconds. The LSP
+client closes the helper input and waits for it to finish on cancellation.
 
 ## Boundaries
 

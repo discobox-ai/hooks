@@ -27,3 +27,6 @@
 - Use the server lifetime context for LSP replay bookkeeping and status writes.
   Notification timeouts end with the individual message and would otherwise
   discard buffered edits or suppress lifecycle errors.
+- A workspace notification failure invalidates the stream. Keep check pending
+  until replacement and replay, since diagnostics from unrelated documents
+  cannot validate a batch the server missed.

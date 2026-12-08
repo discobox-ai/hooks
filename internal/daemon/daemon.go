@@ -139,6 +139,9 @@ type runtimeState struct {
 	lspWorkers      sync.WaitGroup
 	pendingLSP      map[string]time.Time
 
+	lspRestartDelays   []time.Duration
+	lspHealthyDuration time.Duration
+
 	// gates holds the Git pre-commit gates this daemon has started.
 	gates preCommitGates
 }
