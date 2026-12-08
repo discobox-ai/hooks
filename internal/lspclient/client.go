@@ -4,7 +4,6 @@ package lspclient
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,7 +60,6 @@ type Client struct {
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
 	stdout    io.ReadCloser
-	stderr    io.ReadCloser
 	repoRoot  string
 	rootURI   string
 	language  string
@@ -73,8 +71,7 @@ type Client struct {
 	pending   map[int]chan response
 	nextID    int
 	done      chan struct{}
-	stderrBuf bytes.Buffer
-	stderrMu  sync.Mutex
+	stderr    stderrTail
 	watchMu   sync.Mutex
 	watchers  map[string][]watchGlob
 }
@@ -89,16 +86,20 @@ type watchGlob struct {
 
 // Options configures a language server process.
 type Options struct {
-	Command      string
-	Args         []string
-	RepoRoot     string
-	LanguageID   string
-	Env          []string
-	OnDiagnostic DiagnosticHandler
+	Command           string
+	Args              []string
+	RepoRoot          string
+	LanguageID        string
+	Env               []string
+	OnDiagnostic      DiagnosticHandler
+	InitializeTimeout time.Duration
 }
 
 // Start launches the language server and initializes the LSP session.
 func Start(ctx context.Context, opts Options) (*Client, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(opts.Command) == "" {
 		return nil, fmt.Errorf("lsp command is required")
 	}
@@ -120,7 +121,7 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	// The hook form is resolved here, in the parent, so the helper is handed a
 	// plain program and stays free of hook semantics.
 	prog, args := hooklaunch.Command(cmdPath, opts.Args)
-	cmd, err := processhelper.CommandContext(ctx, processhelper.CommandOptions{
+	cmd, err := processhelper.CommandContext(context.WithoutCancel(ctx), processhelper.CommandOptions{
 		Command: prog,
 		Args:    args,
 		Dir:     repoRoot,
@@ -132,7 +133,6 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	}
 	cmd.Dir = repoRoot
 	cmd.Env = env
-	configureCommandForCleanup(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -141,18 +141,10 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
 	c := &Client{
 		cmd:      cmd,
 		stdin:    stdin,
 		stdout:   stdout,
-		stderr:   stderr,
 		repoRoot: repoRoot,
 		rootURI:  FileURI(repoRoot),
 		language: opts.LanguageID,
@@ -162,10 +154,20 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 		done:     make(chan struct{}),
 		watchers: map[string][]watchGlob{},
 	}
+	cmd.Stderr = &c.stderr
+	// Preserve the tail before Wait returns, but bound the drain if a child
+	// inherited stderr and outlives the helper.
+	cmd.WaitDelay = 2 * time.Second
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
 	go c.readLoop()
-	go c.stderrLoop()
-	initCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
+	initCtx := ctx
+	if opts.InitializeTimeout > 0 {
+		var cancel context.CancelFunc
+		initCtx, cancel = context.WithTimeout(ctx, opts.InitializeTimeout)
+		defer cancel()
+	}
 	if err := c.initialize(initCtx); err != nil {
 		_ = c.Close()
 		return nil, err
@@ -252,31 +254,34 @@ func (c *Client) Done() <-chan struct{} {
 	return c.done
 }
 
-// Close shuts down the LSP session and reaps the process.
+// Disconnect abandons a broken stream and lets the helper clean up the server.
+func (c *Client) Disconnect() {
+	_ = c.stdin.Close()
+	_ = c.stdout.Close()
+}
+
+// Close shuts down the LSP session and waits for the helper to reap the server.
 func (c *Client) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	select {
 	case <-c.done:
 	default:
-		_, _ = c.call(ctx, "shutdown", nil)
-		_ = c.notify(ctx, "exit", nil)
+		if _, err := c.call(ctx, "shutdown", nil); err == nil {
+			_ = c.notify(ctx, "exit", nil)
+		}
 	}
 	_ = c.stdin.Close()
-	select {
-	case <-c.done:
-	case <-ctx.Done():
-	}
-	// A process can close stdout without exiting. Bound cleanup even then.
-	_ = terminateCommand(c.cmd)
+	// The helper owns the server process group. Closing its input requests
+	// cleanup even if the server closed stdout without exiting.
 	return c.cmd.Wait()
 }
 
-// Stderr returns captured language-server stderr.
+// Stderr returns the last 4 KiB of captured language-server stderr.
 func (c *Client) Stderr() string {
-	c.stderrMu.Lock()
-	defer c.stderrMu.Unlock()
-	return c.stderrBuf.String()
+	c.stderr.mu.Lock()
+	defer c.stderr.mu.Unlock()
+	return string(c.stderr.buf)
 }
 
 func (c *Client) nextDocumentVersion(uri string) int {
@@ -576,19 +581,25 @@ func uriToAbsPath(uri string) string {
 	return uriPath(parsed)
 }
 
-func (c *Client) stderrLoop() {
-	buf := make([]byte, 4096)
-	for {
-		n, err := c.stderr.Read(buf)
-		if n > 0 {
-			c.stderrMu.Lock()
-			_, _ = c.stderrBuf.Write(buf[:n])
-			c.stderrMu.Unlock()
+type stderrTail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (tail *stderrTail) Write(p []byte) (int, error) {
+	const limit = 4096
+	tail.mu.Lock()
+	defer tail.mu.Unlock()
+	if len(p) >= limit {
+		tail.buf = append(tail.buf[:0], p[len(p)-limit:]...)
+	} else {
+		if excess := len(tail.buf) + len(p) - limit; excess > 0 {
+			copy(tail.buf, tail.buf[excess:])
+			tail.buf = tail.buf[:len(tail.buf)-excess]
 		}
-		if err != nil {
-			return
-		}
+		tail.buf = append(tail.buf, p...)
 	}
+	return len(p), nil
 }
 
 func (c *Client) handleDiagnostics(raw json.RawMessage) {

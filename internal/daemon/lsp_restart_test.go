@@ -2,10 +2,12 @@ package daemon
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/discobox-ai/hooks/internal/manager"
 	"github.com/discobox-ai/hooks/internal/store"
+	"github.com/discobox-ai/hooks/internal/watcher"
 	hooks "github.com/discobox-ai/hooks/pkg/hooks"
 	"github.com/discobox-ai/hooks/pkg/parser"
 )
@@ -27,6 +30,8 @@ func TestLSPCrashOnceServer(_ *testing.T) {
 	}
 	_, statErr := os.Stat(marker)
 	crash := os.IsNotExist(statErr)
+	_, repeatErr := os.Stat(marker + ".repeat")
+	_, replayErr := os.Stat(marker + ".replay")
 	reader := bufio.NewReader(os.Stdin)
 	for {
 		var size int
@@ -50,9 +55,29 @@ func TestLSPCrashOnceServer(_ *testing.T) {
 		switch {
 		case msg.Method == "exit":
 			os.Exit(0)
-		case msg.Method == "initialized" && crash:
+		case msg.Method == "initialized" && crash && restartTestFileExists(marker+".stall"):
+			_ = os.WriteFile(marker, nil, 0o644)
+			for {
+				time.Sleep(time.Second)
+			}
+		case msg.Method == "initialized" && (repeatErr == nil || crash && replayErr != nil):
 			_ = os.WriteFile(marker, nil, 0o644)
 			os.Exit(3)
+		case msg.Method == "initialized" && restartTestFileExists(marker+".stubborn"):
+			child := exec.CommandContext(context.Background(), "sleep", "60")
+			if err := child.Start(); err != nil {
+				os.Exit(1)
+			}
+			_ = os.WriteFile(marker+".pids", fmt.Appendf(nil, "%d %d", os.Getpid(), child.Process.Pid), 0o644)
+			for {
+				time.Sleep(time.Second)
+			}
+		case msg.Method == "textDocument/didOpen":
+			if crash && replayErr == nil {
+				_ = os.WriteFile(marker, nil, 0o644)
+				os.Exit(3)
+			}
+			_ = os.WriteFile(marker+".opened", body, 0o644)
 		case len(msg.ID) > 0:
 			if msg.Method == "initialize" && !crash {
 				for {
@@ -68,14 +93,15 @@ func TestLSPCrashOnceServer(_ *testing.T) {
 	}
 }
 
-func TestLSPServerThatExitsIsRestarted(t *testing.T) {
+func newLSPRestartTestRuntime(t *testing.T) (*runtimeState, *lspRuntime, string) {
+	t.Helper()
 	ctx := t.Context()
 	repo := t.TempDir()
 	st, err := store.Open(ctx, store.Options{Path: filepath.Join(t.TempDir(), "hooks.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() { _ = st.Close() })
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -104,9 +130,19 @@ func TestLSPServerThatExitsIsRestarted(t *testing.T) {
 	}
 	rt := &lspRuntime{hook: hook, open: map[string]struct{}{}}
 	r := &runtimeState{ctx: ctx, cfg: Config{RepoRoot: repo}, store: st, manager: mgr, discovery: &parser.Discovery{Hooks: []hooks.Hook{hook}}, lspClients: map[string]*lspRuntime{hook.ID: rt}}
-	defer r.closeLSPClients()
+	t.Cleanup(r.closeLSPClients)
+	return r, rt, marker
+}
 
-	r.activateLSPHook(hook, rt, nil)
+func TestLSPServerThatExitsIsRestarted(t *testing.T) {
+	r, rt, marker := newLSPRestartTestRuntime(t)
+	hook := rt.hook
+	ctx := t.Context()
+	writeLSPRestartMarker(t, marker+".replay")
+	if err := os.WriteFile(filepath.Join(r.cfg.RepoRoot, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.activateLSPHook(hook, rt, []watcher.Change{{Path: "main.go", Kind: watcher.Created}})
 
 	// The first server exits right after it starts. With no further input, the
 	// daemon must notice and start it again.
@@ -114,7 +150,7 @@ func TestLSPServerThatExitsIsRestarted(t *testing.T) {
 	exited, restarting, checked := false, false, false
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		events, err := st.ListEvents(ctx, store.EventQuery{HookID: hook.ID, Limit: 100})
+		events, err := r.store.ListEvents(ctx, store.EventQuery{HookID: hook.ID, Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -144,7 +180,7 @@ func TestLSPServerThatExitsIsRestarted(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if snapshot.Settled && len(snapshot.Hooks) == 1 && snapshot.Hooks[0].Status == hooks.StatusSuccess {
+			if snapshot.Settled && len(snapshot.Hooks) == 1 && snapshot.Hooks[0].Status == hooks.StatusSuccess && restartTestFileExists(marker+".opened") {
 				return
 			}
 		}
@@ -154,4 +190,108 @@ func TestLSPServerThatExitsIsRestarted(t *testing.T) {
 		t.Fatalf("server never crashed: %v", err)
 	}
 	t.Fatalf("language server exited after starting and was never restarted: %d lsp.started events, want 2", started)
+}
+
+func TestLSPRestartExhaustionSettlesAndManualRunRecovers(t *testing.T) {
+	r, rt, marker := newLSPRestartTestRuntime(t)
+	hook := rt.hook
+	r.lspRestartDelays = []time.Duration{time.Millisecond, 2 * time.Millisecond}
+	writeLSPRestartMarker(t, marker+".repeat")
+	writeLSPRestartMarker(t, marker+".resume")
+	r.activateLSPHook(hook, rt, nil)
+
+	waitForLSPRestartTest(t, func() bool {
+		snapshot, err := r.waitSnapshot(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snapshot.Settled && len(snapshot.Hooks) == 1 && snapshot.Hooks[0].Status == hooks.StatusFailure
+	})
+	if got := countLSPRestartEvents(t, r, "lsp.restarting"); got != len(r.lspRestartDelays) {
+		t.Fatalf("got %d scheduled retries, want %d", got, len(r.lspRestartDelays))
+	}
+	if err := os.Remove(marker + ".repeat"); err != nil {
+		t.Fatal(err)
+	}
+	if activated, err := r.requestLSPRun(hook.ID, false); err != nil || !activated {
+		t.Fatalf("manual recovery: activated=%v err=%v", activated, err)
+	}
+	waitForLSPRestartTest(t, func() bool {
+		snapshot, err := r.waitSnapshot(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snapshot.Settled && len(snapshot.Hooks) == 1 && snapshot.Hooks[0].Status == hooks.StatusSuccess
+	})
+}
+
+func TestRemovingLSPHookCancelsBackoff(t *testing.T) {
+	r, rt, _ := newLSPRestartTestRuntime(t)
+	r.lspRestartDelays = []time.Duration{time.Minute}
+	r.activateLSPHook(rt.hook, rt, nil)
+	waitForLSPRestartTest(t, func() bool { return countLSPRestartEvents(t, r, "lsp.restarting") == 1 })
+	removeLSPRestartTestHook(r)
+	done := make(chan struct{})
+	go func() {
+		r.lspWorkers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("removed hook's backoff was not canceled")
+	}
+	if got := countLSPRestartEvents(t, r, "lsp.starting"); got != 1 {
+		t.Fatalf("started %d servers, want only the original", got)
+	}
+	snapshot, err := r.waitSnapshot(t.Context())
+	if err != nil || snapshot.PendingLSP {
+		t.Fatalf("removed hook left pending recovery: %+v, %v", snapshot, err)
+	}
+}
+
+func removeLSPRestartTestHook(r *runtimeState) {
+	r.mu.Lock()
+	r.discovery = &parser.Discovery{}
+	r.mu.Unlock()
+	r.syncLSPHooks()
+}
+
+func writeLSPRestartMarker(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func restartTestFileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func waitForLSPRestartTest(t *testing.T, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if done() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for language server")
+}
+
+func countLSPRestartEvents(t *testing.T, r *runtimeState, kind string) int {
+	t.Helper()
+	events, err := r.store.ListEvents(t.Context(), store.EventQuery{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, event := range events {
+		if event.Type == kind {
+			count++
+		}
+	}
+	return count
 }

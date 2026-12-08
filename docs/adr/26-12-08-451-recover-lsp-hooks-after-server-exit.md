@@ -16,8 +16,10 @@ an initial startup failure settles and can be retried with an explicit run.
 Observe loss of the stdio session. Discard the exited server's diagnostics
 and keep the hook pending while attempting up to five replacements, with
 delays of 1, 2, 4, 8 and 16 seconds. A server that stays initialized for at
-least one minute resets the retry budget. Initialization has a ten-second
+least one minute resets the retry budget. Replacement initialization has a ten-second
 deadline per attempt. Failed replacement initialization consumes an attempt.
+First startup remains cancellable without a fixed initialization deadline, so
+slow servers can initialize on first use.
 An initial startup failure and exhausted recovery both settle as lifecycle
 failures. An explicit run after either starts a new cycle.
 

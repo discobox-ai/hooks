@@ -100,7 +100,10 @@ pending during backoff, initialization and document replay. Buffered changes
 and previously open documents are replayed from the current working tree.
 After replay, the usual diagnostics grace period applies. Exhausted retries
 settle as a lifecycle failure. An explicit run can then start a new cycle.
-Removing a hook or stopping the daemon cancels its retries.
+A failed workspace notification invalidates the stream and carries the batch
+into recovery. Replacement initialization has a ten-second deadline.
+Removing a hook or stopping the daemon cancels its retries and closes the
+session through the process helper.
 
 Once running, the daemon opens pattern-matching documents (`didOpen`/`didChange`/
 `didSave`) so the server publishes diagnostics for them, and forwards

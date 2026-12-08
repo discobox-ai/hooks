@@ -100,8 +100,10 @@ func runEntry(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	copyCh := make(chan error, 1)
 	go func() {
-		_, err := io.Copy(childStdin, stdin)
-		_ = childStdin.Close()
+		err := forwardInput(childStdin, stdin)
+		if err == nil {
+			_ = childStdin.Close()
+		}
 		copyCh <- err
 	}()
 
@@ -113,6 +115,38 @@ func runEntry(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "copy child stdin: %v\n", err)
 		}
 		return terminateAndWait(cmd, waitCh, grace)
+	}
+}
+
+// Bound writes to a child that stopped reading stdin, so a full child pipe
+// cannot keep the helper from cleaning up after a disconnected parent.
+func forwardInput(dst io.Writer, src io.Reader) error {
+	buf := make([]byte, 32*1024)
+	for {
+		n, readErr := src.Read(buf)
+		if n > 0 {
+			written := make(chan error, 1)
+			go func() {
+				_, err := dst.Write(buf[:n])
+				written <- err
+			}()
+			timer := time.NewTimer(10 * time.Second)
+			select {
+			case err := <-written:
+				timer.Stop()
+				if err != nil {
+					return err
+				}
+			case <-timer.C:
+				return fmt.Errorf("child stdin write timed out")
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
 	}
 }
 
