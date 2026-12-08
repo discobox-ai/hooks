@@ -16,10 +16,19 @@ import (
 	hooks "github.com/discobox-ai/hooks/pkg/hooks"
 )
 
+const (
+	lspRestartLimit    = 5
+	lspHealthyDuration = time.Minute
+)
+
 type lspRuntime struct {
+	// runtimeState.mu protects lifecycle state. updates serializes document
+	// writes with client replacement and is never held by diagnostic callbacks.
+	updates  sync.Mutex
 	hook     hooks.Hook
 	client   *lspclient.Client
-	mu       sync.Mutex
+	ctx      context.Context
+	cancel   context.CancelFunc
 	starting bool
 	failed   bool
 	open     map[string]struct{}
@@ -43,7 +52,9 @@ func (r *runtimeState) syncLSPHooks() {
 		}
 		delete(r.lspClients, id)
 		r.clearPendingLSPHookLocked(id)
-		go closeLSPRuntime(rt)
+		if rt.cancel != nil {
+			rt.cancel()
+		}
 	}
 	for id, hook := range wanted {
 		if existing, ok := r.lspClients[id]; ok {
@@ -73,15 +84,71 @@ func (r *runtimeState) syncLSPHooks() {
 		if rt == nil {
 			continue
 		}
-		rt.mu.Lock()
-		hook := rt.hook
-		rt.mu.Unlock()
+		hook := wanted[id]
 		r.activateLSPHook(hook, rt, r.lspSeedChanges(r.ctx, hook))
 	}
 }
 
-func (r *runtimeState) startLSPHook(hook hooks.Hook, rt *lspRuntime) {
-	_ = r.store.SetLSPHookRunning(r.ctx, hook.ID)
+func (r *runtimeState) superviseLSPHook(ctx context.Context, hook hooks.Hook, rt *lspRuntime) {
+	defer r.lspWorkers.Done()
+	retries := 0
+	for ctx.Err() == nil {
+		r.mu.Lock()
+		hook = rt.hook
+		r.mu.Unlock()
+		client, err := r.startLSPHook(ctx, hook, rt)
+		if err == nil {
+			started := time.Now()
+			r.installLSPClient(ctx, hook, rt, client)
+			select {
+			case <-ctx.Done():
+				_ = client.Close()
+				return
+			case <-client.Done():
+			}
+			if ctx.Err() != nil {
+				_ = client.Close()
+				return
+			}
+			if time.Since(started) >= lspHealthyDuration {
+				retries = 0
+			}
+			r.disconnectLSPClient(hook, rt)
+			_ = client.Close()
+			err = fmt.Errorf("language server exited")
+			if stderr := strings.TrimSpace(client.Stderr()); stderr != "" {
+				err = fmt.Errorf("language server exited: %s", stderr)
+			}
+			_ = r.recordEvent("lsp.exited", hook.ID, "", "language server exited", map[string]any{"error": err.Error()})
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if (client == nil && retries == 0) || retries == lspRestartLimit {
+			r.failLSPHook(hook, rt, err)
+			return
+		}
+		delay := time.Second << retries
+		retries++
+		_ = r.recordEvent("lsp.restarting", hook.ID, "", "language server restart scheduled", map[string]any{"attempt": retries, "delay_ms": delay.Milliseconds(), "error": err.Error()})
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+func (r *runtimeState) startLSPHook(ctx context.Context, hook hooks.Hook, rt *lspRuntime) (*lspclient.Client, error) {
+	r.mu.Lock()
+	if r.lspClients[hook.ID] != rt || ctx.Err() != nil {
+		r.mu.Unlock()
+		return nil, context.Canceled
+	}
+	_ = r.store.SetLSPHookRunning(ctx, hook.ID)
+	r.mu.Unlock()
 	_ = r.recordEvent("lsp.starting", hook.ID, "", "language server starting", map[string]any{"language_id": hook.LanguageID, "path": hook.RelPath})
 	req := runner.Request{
 		Hook: runner.HookDefinition{
@@ -99,65 +166,101 @@ func (r *runtimeState) startLSPHook(hook hooks.Hook, rt *lspRuntime) {
 		DBPath:     r.cfg.DBPath,
 		SocketPath: r.cfg.SocketPath,
 	}
-	client, err := lspclient.Start(r.ctx, lspclient.Options{
+	return lspclient.Start(ctx, lspclient.Options{
 		Command:    hook.AbsPath,
 		RepoRoot:   r.cfg.RepoRoot,
 		LanguageID: hook.LanguageID,
 		Env:        runner.BuildEnv(req, "[]"),
 		OnDiagnostic: func(uri string, diagnostics []lspclient.Diagnostic) {
-			if !r.isCurrentLSPRuntime(hook.ID, rt) {
+			if ctx.Err() != nil || !r.isCurrentLSPRuntime(hook.ID, rt) {
 				return
 			}
 			currentHook := hook
 			if h, ok := r.hookByID(hook.ID); ok {
 				currentHook = h
 			}
-			r.recordLSPDiagnostics(currentHook, uri, diagnostics)
+			r.recordLSPDiagnostics(ctx, currentHook, uri, diagnostics)
 		},
 	})
-	if err != nil {
-		msg := err.Error()
-		// Publish the failure before allowing an explicit retry. File changes
-		// must neither restart a failed server nor erase its lifecycle error.
-		r.mu.Lock()
-		if r.lspClients[hook.ID] != rt {
-			r.mu.Unlock()
-			return
-		}
-		rt.mu.Lock()
-		_ = r.store.SetLSPHookError(context.Background(), hook.ID, msg)
-		rt.starting = false
-		rt.failed = true
-		rt.pending = nil
-		delete(r.pendingLSP, lspPendingKey(hook.ID, lspStartupKey(hook.ID)))
-		r.lastActivity = time.Now().UTC()
-		rt.mu.Unlock()
+}
+
+func (r *runtimeState) installLSPClient(ctx context.Context, hook hooks.Hook, rt *lspRuntime, client *lspclient.Client) {
+	rt.updates.Lock()
+	defer rt.updates.Unlock()
+	r.mu.Lock()
+	if r.lspClients[hook.ID] != rt || ctx.Err() != nil {
 		r.mu.Unlock()
-		_ = r.recordEvent("lsp.failed", hook.ID, "", "language server failed", map[string]any{"error": msg})
 		return
 	}
+	rt.client = client
+	rt.starting = false
+	pending := rt.pending
+	rt.pending = nil
+	r.mu.Unlock()
 
+	_ = r.store.SetLSPHookReady(ctx, hook.ID)
+	_ = r.recordEvent("lsp.started", hook.ID, "", "language server started", map[string]any{"language_id": hook.LanguageID, "path": hook.RelPath})
+	latest := make(map[string]int, len(pending))
+	for i, change := range pending {
+		latest[change.Path] = i
+	}
+	replay := pending[:0]
+	for i, change := range pending {
+		if latest[change.Path] == i {
+			replay = append(replay, change)
+		}
+	}
+	r.updateLSPDocuments(ctx, hook, rt, client, replay)
+	r.mu.Lock()
+	if r.lspClients[hook.ID] == rt {
+		select {
+		case <-client.Done():
+			// The supervisor will carry this marker into recovery.
+		default:
+			delete(r.pendingLSP, lspPendingKey(hook.ID, lspStartupKey(hook.ID)))
+		}
+	}
+	r.mu.Unlock()
+	r.signalDrain()
+}
+
+func (r *runtimeState) disconnectLSPClient(hook hooks.Hook, rt *lspRuntime) {
+	rt.updates.Lock()
+	defer rt.updates.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lspClients[hook.ID] != rt {
+		return
+	}
+	rt.client = nil
+	rt.starting = true
+	r.clearPendingLSPHookLocked(hook.ID)
+	r.markPendingLSPLocked(hook.ID, lspStartupKey(hook.ID))
+	_ = r.store.SetLSPHookRunning(r.ctx, hook.ID)
+	replay := make([]watcher.Change, 0, len(rt.open)+len(rt.pending))
+	for path := range rt.open {
+		replay = append(replay, watcher.Change{Path: path, Kind: watcher.Modified})
+	}
+	rt.pending = append(replay, rt.pending...)
+	clear(rt.open)
+}
+
+func (r *runtimeState) failLSPHook(hook hooks.Hook, rt *lspRuntime, err error) {
 	r.mu.Lock()
 	if r.lspClients[hook.ID] != rt {
 		r.mu.Unlock()
-		r.clearPendingLSP(hook.ID, lspStartupKey(hook.ID))
-		_ = client.Close()
 		return
 	}
-	rt.mu.Lock()
-	rt.client = client
+	_ = r.store.SetLSPHookError(r.ctx, hook.ID, err.Error())
+	rt.cancel()
+	rt.cancel = nil
 	rt.starting = false
-	var pending []watcher.Change
-	pending = append(pending, rt.pending...)
+	rt.failed = true
 	rt.pending = nil
-	rt.mu.Unlock()
+	r.clearPendingLSPHookLocked(hook.ID)
+	r.lastActivity = time.Now().UTC()
 	r.mu.Unlock()
-	r.clearPendingLSP(hook.ID, lspStartupKey(hook.ID))
-	_ = r.store.SetLSPHookReady(r.ctx, hook.ID)
-	_ = r.recordEvent("lsp.started", hook.ID, "", "language server started", map[string]any{"language_id": hook.LanguageID, "path": hook.RelPath})
-	if len(pending) > 0 {
-		go r.handleLSPHookChanges(hook, pending)
-	}
+	_ = r.recordEvent("lsp.failed", hook.ID, "", "language server failed", map[string]any{"error": err.Error()})
 }
 
 // requestLSPRun activates an LSP hook in response to an explicit run request.
@@ -168,13 +271,12 @@ func (r *runtimeState) startLSPHook(hook hooks.Hook, rt *lspRuntime) {
 func (r *runtimeState) requestLSPRun(hookID string, _ bool) (bool, error) {
 	r.mu.Lock()
 	rt := r.lspClients[hookID]
-	r.mu.Unlock()
 	if rt == nil {
+		r.mu.Unlock()
 		return false, nil
 	}
-	rt.mu.Lock()
 	hook := rt.hook
-	rt.mu.Unlock()
+	r.mu.Unlock()
 	r.activateLSPHook(hook, rt, r.lspSeedChanges(r.ctx, hook))
 	return true, nil
 }
@@ -184,23 +286,34 @@ func (r *runtimeState) requestLSPRun(hookID string, _ bool) (bool, error) {
 // changes. Starting clears any diagnostics via SetLSPHookRunning, so a restart-
 // triggered re-verify replaces stale rows with the server's fresh evaluation.
 func (r *runtimeState) activateLSPHook(hook hooks.Hook, rt *lspRuntime, seed []watcher.Change) {
-	rt.mu.Lock()
-	if rt.client == nil {
-		launch := !rt.starting
-		rt.starting = true
-		rt.failed = false
-		rt.pending = append(rt.pending, seed...)
-		rt.mu.Unlock()
-		if launch {
-			r.markPendingLSP(hook.ID, lspStartupKey(hook.ID))
-			go r.startLSPHook(hook, rt)
-		}
+	r.mu.Lock()
+	if r.lspClients[hook.ID] != rt || r.ctx.Err() != nil {
+		r.mu.Unlock()
 		return
 	}
-	rt.mu.Unlock()
+	if rt.client == nil {
+		rt.pending = append(rt.pending, seed...)
+		if !rt.starting {
+			r.launchLSPLocked(hook, rt)
+		}
+		r.mu.Unlock()
+		return
+	}
+	r.mu.Unlock()
 	if len(seed) > 0 {
 		go r.handleLSPHookChanges(hook, seed)
 	}
+}
+
+func (r *runtimeState) launchLSPLocked(hook hooks.Hook, rt *lspRuntime) {
+	ctx, cancel := context.WithCancel(r.ctx)
+	rt.ctx = ctx
+	rt.cancel = cancel
+	rt.starting = true
+	rt.failed = false
+	r.markPendingLSPLocked(hook.ID, lspStartupKey(hook.ID))
+	r.lspWorkers.Add(1)
+	go r.superviseLSPHook(ctx, hook, rt)
 }
 
 // lspSeedChanges returns the current working-tree changes matching the hook
@@ -235,59 +348,51 @@ func (r *runtimeState) isCurrentLSPRuntime(hookID string, rt *lspRuntime) bool {
 	return rt != nil && r.lspClients[hookID] == rt
 }
 
-func closeLSPRuntime(rt *lspRuntime) {
-	if rt == nil {
-		return
-	}
-	rt.mu.Lock()
-	client := rt.client
-	rt.client = nil
-	rt.mu.Unlock()
-	if client != nil {
-		_ = client.Close()
-	}
-}
-
 func (r *runtimeState) handleLSPHookChanges(hook hooks.Hook, changes []watcher.Change) {
-	rt := r.lspRuntimeForHook(hook)
+	r.mu.Lock()
+	rt := r.lspClients[hook.ID]
+	r.mu.Unlock()
 	if rt == nil {
 		return
 	}
-	rt.mu.Lock()
+	rt.updates.Lock()
+	defer rt.updates.Unlock()
+	r.mu.Lock()
+	if r.lspClients[hook.ID] != rt || r.ctx.Err() != nil {
+		r.mu.Unlock()
+		return
+	}
+	hook = rt.hook
 	client := rt.client
 	if client == nil {
-		if rt.failed {
-			rt.mu.Unlock()
-			return
-		}
-		if !rt.starting {
-			// Lazy activation: only start the language server once a change
-			// matches the hook's own pattern. Changes to other files begin
-			// flowing to the server through its watchers after it is running.
-			if !lspChangesMatchHookPattern(hook, changes) {
-				rt.mu.Unlock()
-				return
-			}
-			rt.starting = true
+		if !rt.failed && (rt.starting || lspChangesMatchHookPattern(hook, changes)) {
 			rt.pending = append(rt.pending, changes...)
-			rt.mu.Unlock()
-			r.markPendingLSP(hook.ID, lspStartupKey(hook.ID))
-			go r.startLSPHook(hook, rt)
-			return
+			if !rt.starting {
+				r.launchLSPLocked(hook, rt)
+			}
 		}
-		rt.pending = append(rt.pending, changes...)
-		rt.mu.Unlock()
+		r.mu.Unlock()
 		return
 	}
-	rt.mu.Unlock()
+	ctx := rt.ctx
+	r.mu.Unlock()
+	r.updateLSPDocuments(ctx, hook, rt, client, changes)
+}
+
+func (r *runtimeState) updateLSPDocuments(ctx context.Context, hook hooks.Hook, rt *lspRuntime, client *lspclient.Client, changes []watcher.Change) {
 	watchChanges := lspFileChanges(r.cfg.RepoRoot, client, changes)
 	if len(watchChanges) > 0 {
-		ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
-		err := client.DidChangeWatchedFiles(ctx, watchChanges)
+		notifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := client.DidChangeWatchedFiles(notifyCtx, watchChanges)
 		cancel()
 		if err != nil {
-			_ = r.store.SetLSPHookError(r.ctx, hook.ID, err.Error())
-			_ = r.recordEvent("lsp.update.failed", hook.ID, "", "language server workspace update failed", map[string]any{"changes": len(watchChanges), "error": err.Error()})
+			r.mu.Lock()
+			if ctx.Err() == nil {
+				rt.pending = append(rt.pending, changes...)
+			}
+			r.mu.Unlock()
+			_ = r.store.SetLSPHookError(ctx, hook.ID, err.Error())
+			_ = r.recordEvent("lsp.workspace.update.failed", hook.ID, "", "language server workspace update failed", map[string]any{"changes": len(watchChanges), "error": err.Error()})
 			return
 		}
 	}
@@ -298,7 +403,7 @@ func (r *runtimeState) handleLSPHookChanges(hook hooks.Hook, changes []watcher.C
 		}
 		matched, err := lspDiagnosticPathMatchesHook(hook, path)
 		if err != nil {
-			_ = r.store.SetLSPHookError(r.ctx, hook.ID, err.Error())
+			_ = r.store.SetLSPHookError(ctx, hook.ID, err.Error())
 			_ = r.recordEvent("lsp.update.failed", hook.ID, "", "language server file match failed", map[string]any{"path": path, "kind": string(change.Kind), "error": err.Error()})
 			continue
 		}
@@ -306,41 +411,41 @@ func (r *runtimeState) handleLSPHookChanges(hook hooks.Hook, changes []watcher.C
 			continue
 		}
 		uri := lspclient.FileURI(filepath.Join(r.cfg.RepoRoot, filepath.FromSlash(path)))
-		ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+		notifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err = nil
 		if change.Kind == watcher.Deleted {
-			rt.mu.Lock()
 			_, wasOpen := rt.open[path]
 			delete(rt.open, path)
-			rt.mu.Unlock()
 			if wasOpen {
-				err = client.DidClose(ctx, path)
+				err = client.DidClose(notifyCtx, path)
 			}
-			if storeErr := r.store.ReplaceDiagnosticsForURI(r.ctx, hook.ID, uri, path, nil); storeErr != nil && err == nil {
+			if storeErr := r.store.ReplaceDiagnosticsForURI(ctx, hook.ID, uri, path, nil); storeErr != nil && err == nil {
 				err = storeErr
 			}
 		} else {
-			r.markPendingLSP(hook.ID, uri)
-			rt.mu.Lock()
+			r.mu.Lock()
+			if ctx.Err() == nil {
+				r.markPendingLSPLocked(hook.ID, uri)
+			}
+			r.mu.Unlock()
 			_, wasOpen := rt.open[path]
 			rt.open[path] = struct{}{}
-			rt.mu.Unlock()
 			if wasOpen {
-				err = client.DidChange(ctx, path)
+				err = client.DidChange(notifyCtx, path)
 			} else {
-				err = client.DidOpen(ctx, path)
+				err = client.DidOpen(notifyCtx, path)
 			}
 			if err == nil {
-				err = client.DidSave(ctx, path)
+				err = client.DidSave(notifyCtx, path)
 			}
 		}
 		cancel()
 		if change.Kind == watcher.Deleted {
-			r.clearPendingLSP(hook.ID, uri)
+			r.clearPendingLSP(ctx, hook.ID, uri)
 		}
 		if err != nil {
-			r.clearPendingLSP(hook.ID, uri)
-			_ = r.store.SetLSPHookError(r.ctx, hook.ID, err.Error())
+			r.clearPendingLSP(ctx, hook.ID, uri)
+			_ = r.store.SetLSPHookError(ctx, hook.ID, err.Error())
 			_ = r.recordEvent("lsp.update.failed", hook.ID, "", fmt.Sprintf("language server file update failed: %s %s: %v", change.Kind, path, err), map[string]any{"path": path, "kind": string(change.Kind), "error": err.Error()})
 			continue
 		}
@@ -349,33 +454,23 @@ func (r *runtimeState) handleLSPHookChanges(hook hooks.Hook, changes []watcher.C
 	r.touch()
 }
 
-func (r *runtimeState) lspRuntimeForHook(hook hooks.Hook) *lspRuntime {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	rt := r.lspClients[hook.ID]
-	if rt != nil {
-		rt.hook = hook
-	}
-	return rt
-}
-
-func (r *runtimeState) recordLSPDiagnostics(hook hooks.Hook, uri string, diagnostics []lspclient.Diagnostic) {
+func (r *runtimeState) recordLSPDiagnostics(ctx context.Context, hook hooks.Hook, uri string, diagnostics []lspclient.Diagnostic) {
 	path := lspclient.PathFromURI(r.cfg.RepoRoot, uri)
 	matched, err := lspDiagnosticPathMatchesHook(hook, path)
 	if err != nil {
-		r.clearPendingLSP(hook.ID, uri)
-		_ = r.store.SetLSPHookError(r.ctx, hook.ID, err.Error())
+		r.clearPendingLSP(ctx, hook.ID, uri)
+		_ = r.store.SetLSPHookError(ctx, hook.ID, err.Error())
 		_ = r.recordEvent("lsp.diagnostics.persist.failed", hook.ID, "", "language server diagnostics persist failed", map[string]any{"uri": uri, "path": path, "error": err.Error()})
 		return
 	}
 	if !matched {
-		if err := r.store.ReplaceDiagnosticsForURI(r.ctx, hook.ID, uri, path, nil); err != nil {
-			r.clearPendingLSP(hook.ID, uri)
-			_ = r.store.SetLSPHookError(r.ctx, hook.ID, err.Error())
+		if err := r.store.ReplaceDiagnosticsForURI(ctx, hook.ID, uri, path, nil); err != nil {
+			r.clearPendingLSP(ctx, hook.ID, uri)
+			_ = r.store.SetLSPHookError(ctx, hook.ID, err.Error())
 			_ = r.recordEvent("lsp.diagnostics.persist.failed", hook.ID, "", "language server diagnostics persist failed", map[string]any{"uri": uri, "path": path, "error": err.Error()})
 			return
 		}
-		r.clearPendingLSP(hook.ID, uri)
+		r.clearPendingLSP(ctx, hook.ID, uri)
 		return
 	}
 	filtered := make([]store.Diagnostic, 0, len(diagnostics))
@@ -397,13 +492,13 @@ func (r *runtimeState) recordLSPDiagnostics(hook hooks.Hook, uri string, diagnos
 			EndCol:    diagnostic.EndCol,
 		})
 	}
-	if err := r.store.ReplaceDiagnosticsForURI(r.ctx, hook.ID, uri, path, filtered); err != nil {
-		r.clearPendingLSP(hook.ID, uri)
-		_ = r.store.SetLSPHookError(r.ctx, hook.ID, err.Error())
+	if err := r.store.ReplaceDiagnosticsForURI(ctx, hook.ID, uri, path, filtered); err != nil {
+		r.clearPendingLSP(ctx, hook.ID, uri)
+		_ = r.store.SetLSPHookError(ctx, hook.ID, err.Error())
 		_ = r.recordEvent("lsp.diagnostics.persist.failed", hook.ID, "", "language server diagnostics persist failed", map[string]any{"uri": uri, "path": path, "error": err.Error()})
 		return
 	}
-	r.clearPendingLSP(hook.ID, uri)
+	r.clearPendingLSP(ctx, hook.ID, uri)
 	_ = r.recordEvent("lsp.diagnostics.updated", hook.ID, "", fmt.Sprintf("language server diagnostics updated: %s: %s", path, summarizeDiagnostics(filtered)), map[string]any{"uri": uri, "path": path, "diagnostics": len(filtered)})
 	r.touch()
 }
@@ -479,38 +574,39 @@ func lspFileChangeType(kind watcher.ChangeKind) lspclient.FileChangeType {
 
 func (r *runtimeState) closeLSPClients() {
 	r.mu.Lock()
-	clients := make([]*lspclient.Client, 0, len(r.lspClients))
 	for _, rt := range r.lspClients {
-		rt.mu.Lock()
-		if rt.client != nil {
-			clients = append(clients, rt.client)
-			rt.client = nil
+		if rt.cancel != nil {
+			rt.cancel()
 		}
-		rt.mu.Unlock()
 	}
 	r.lspClients = map[string]*lspRuntime{}
 	r.pendingLSP = map[string]time.Time{}
 	r.mu.Unlock()
-	for _, client := range clients {
-		_ = client.Close()
-	}
+	r.lspWorkers.Wait()
 }
 
 func (r *runtimeState) markPendingLSP(hookID, uri string) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.markPendingLSPLocked(hookID, uri)
+}
+
+func (r *runtimeState) markPendingLSPLocked(hookID, uri string) {
 	if r.pendingLSP == nil {
 		r.pendingLSP = map[string]time.Time{}
 	}
-	r.pendingLSP[lspPendingKey(hookID, uri)] = time.Now().UTC()
-	r.lastActivity = time.Now().UTC()
-	r.mu.Unlock()
+	now := time.Now().UTC()
+	r.pendingLSP[lspPendingKey(hookID, uri)] = now
+	r.lastActivity = now
 }
 
-func (r *runtimeState) clearPendingLSP(hookID, uri string) {
+func (r *runtimeState) clearPendingLSP(ctx context.Context, hookID, uri string) {
 	r.mu.Lock()
-	delete(r.pendingLSP, lspPendingKey(hookID, uri))
-	r.lastActivity = time.Now().UTC()
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	if ctx.Err() == nil {
+		delete(r.pendingLSP, lspPendingKey(hookID, uri))
+		r.lastActivity = time.Now().UTC()
+	}
 }
 
 func (r *runtimeState) clearPendingLSPHookLocked(hookID string) {
@@ -523,15 +619,10 @@ func (r *runtimeState) clearPendingLSPHookLocked(hookID string) {
 }
 
 func (r *runtimeState) expireStalePendingLSP(ctx context.Context) {
-	hookIDs := r.expirePendingLSP(time.Now().UTC())
-	for _, hookID := range hookIDs {
-		_ = r.store.SetLSPHookReady(ctx, hookID)
-	}
-}
-
-func (r *runtimeState) expirePendingLSP(now time.Time) []string {
+	now := time.Now().UTC()
 	stale := map[string]struct{}{}
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	for key, started := range r.pendingLSP {
 		hookID, uri, ok := splitLSPPendingKey(key)
 		if !ok || strings.HasPrefix(uri, "startup:") {
@@ -543,18 +634,28 @@ func (r *runtimeState) expirePendingLSP(now time.Time) []string {
 		delete(r.pendingLSP, key)
 		stale[hookID] = struct{}{}
 	}
-	if len(stale) > 0 {
-		r.lastActivity = now
-	}
-	r.mu.Unlock()
-	if len(stale) == 0 {
-		return nil
-	}
-	hookIDs := make([]string, 0, len(stale))
 	for hookID := range stale {
-		hookIDs = append(hookIDs, hookID)
+		r.lastActivity = now
+		if _, starting := r.pendingLSP[lspPendingKey(hookID, lspStartupKey(hookID))]; !starting {
+			_ = r.store.SetLSPHookReady(ctx, hookID)
+		}
 	}
-	return hookIDs
+}
+
+func (r *runtimeState) hasPendingLSPLocked() bool {
+	if len(r.pendingLSP) > 0 {
+		return true
+	}
+	for _, rt := range r.lspClients {
+		if rt.client != nil {
+			select {
+			case <-rt.client.Done():
+				return true
+			default:
+			}
+		}
+	}
+	return false
 }
 
 func lspPendingKey(hookID, uri string) string {

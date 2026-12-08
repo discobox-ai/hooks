@@ -164,7 +164,9 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	}
 	go c.readLoop()
 	go c.stderrLoop()
-	if err := c.initialize(ctx); err != nil {
+	initCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := c.initialize(initCtx); err != nil {
 		_ = c.Close()
 		return nil, err
 	}
@@ -245,20 +247,28 @@ func (c *Client) DidClose(ctx context.Context, path string) error {
 	return c.notify(ctx, "textDocument/didClose", params)
 }
 
-// Close shuts down the LSP session and terminates the process.
+// Done closes when the server's stdio session stops receiving messages.
+func (c *Client) Done() <-chan struct{} {
+	return c.done
+}
+
+// Close shuts down the LSP session and reaps the process.
 func (c *Client) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_, _ = c.call(ctx, "shutdown", nil)
-	_ = c.notify(ctx, "exit", nil)
+	select {
+	case <-c.done:
+	default:
+		_, _ = c.call(ctx, "shutdown", nil)
+		_ = c.notify(ctx, "exit", nil)
+	}
 	_ = c.stdin.Close()
 	select {
 	case <-c.done:
-	case <-time.After(2 * time.Second):
-		if c.cmd.Process != nil {
-			_ = terminateCommand(c.cmd)
-		}
+	case <-ctx.Done():
 	}
+	// A process can close stdout without exiting. Bound cleanup even then.
+	_ = terminateCommand(c.cmd)
 	return c.cmd.Wait()
 }
 
