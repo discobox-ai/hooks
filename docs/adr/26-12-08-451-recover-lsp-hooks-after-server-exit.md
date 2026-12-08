@@ -1,7 +1,8 @@
 # 26-12-08-451 — Recover LSP hooks after server exit
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-08
+- Accepted with #33
 
 ## Context
 
