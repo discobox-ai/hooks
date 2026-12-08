@@ -164,12 +164,20 @@ func KnownEventTypes() []EventTypeInfo {
 			{Name: "path", Description: "repository-relative path resolved from the URI", Required: true},
 			{Name: "diagnostics", Description: "number of diagnostics retained after severity filtering", Required: true},
 		}},
-		{Type: "lsp.failed", Description: "A language server failed to start or initialize.", Details: []EventDetailInfo{
-			{Name: "error", Description: "language server startup or initialization error", Required: true},
+		{Type: "lsp.exited", Description: "An initialized language server lost its stdio session.", Details: []EventDetailInfo{
+			{Name: "error", Description: "language server exit error", Required: true},
+		}},
+		{Type: "lsp.failed", Description: "A language server failed to initialize or exhausted its restart attempts.", Details: []EventDetailInfo{
+			{Name: "error", Description: "language server lifecycle error", Required: true},
 		}},
 		{Type: "lsp.file.updated", Description: "A changed file was sent to a language server hook.", Details: []EventDetailInfo{
 			{Name: "path", Description: "repository-relative changed path", Required: true},
 			{Name: "kind", Description: "created, modified, or deleted", Required: true},
+		}},
+		{Type: "lsp.restarting", Description: "The daemon scheduled a replacement for an exited language server.", Details: []EventDetailInfo{
+			{Name: "attempt", Description: "replacement attempt within the retry budget", Required: true},
+			{Name: "delay_ms", Description: "delay before starting the replacement in milliseconds", Required: true},
+			{Name: "error", Description: "error that prompted the retry", Required: true},
 		}},
 		{Type: "lsp.started", Description: "A language server hook started and initialized.", Details: []EventDetailInfo{
 			{Name: "language_id", Description: "LSP language ID configured for the hook", Required: true},
@@ -182,6 +190,10 @@ func KnownEventTypes() []EventTypeInfo {
 		{Type: "lsp.update.failed", Description: "The daemon failed to send a changed file notification to a language server.", Details: []EventDetailInfo{
 			{Name: "path", Description: "repository-relative changed path", Required: true},
 			{Name: "kind", Description: "created, modified, or deleted", Required: true},
+			{Name: "error", Description: "language server update error", Required: true},
+		}},
+		{Type: "lsp.workspace.update.failed", Description: "The daemon failed to send a batch of workspace file notifications.", Details: []EventDetailInfo{
+			{Name: "changes", Description: "number of changes in the notification", Required: true},
 			{Name: "error", Description: "language server update error", Required: true},
 		}},
 		{Type: "watch.failed", Description: "The file watcher reported an error, such as a directory it could not read or watch, or a native event overflow. An unreadable subdirectory is skipped while the rest of the tree is scanned. A failure at the watch root prevents change detection for that rescan. The same error message is recorded at most once every 10 minutes.", Details: []EventDetailInfo{

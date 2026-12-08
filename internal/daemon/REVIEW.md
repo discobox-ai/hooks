@@ -19,3 +19,11 @@
   it bound when it closes, and `http.Server.Shutdown` closes it before draining
   connections, so a later path-based remove can delete a newer daemon's live
   socket. A daemon that never bound the socket must not touch it either.
+
+- Keep LSP startup pending through backoff and document replay. Publish a
+  terminal lifecycle failure before removing the marker so check cannot settle
+  on stale success. Use a workspace event for batch notification errors, since
+  per-file update events require a path and kind.
+- Use the server lifetime context for LSP replay bookkeeping and status writes.
+  Notification timeouts end with the individual message and would otherwise
+  discard buffered edits or suppress lifecycle errors.

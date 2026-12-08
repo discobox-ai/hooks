@@ -86,12 +86,21 @@ the first change matching the hook pattern; until then the hook stays `idle`. An
 explicit run request (`run <lsp-id>`) also activates an idle server, seeding it
 with the working-tree files matching the hook pattern, and refreshes a running
 one instead of enqueuing script work.
-A startup failure clears the starting state and pending changes, and retains its
+An initial startup failure clears the starting state and pending changes, and retains its
 error across later file changes. Only an explicit run (or daemon restart) retries
 that server. The startup worker owns the running-to-terminal status writes; its
 callers must not mark it running after launch. A lifecycle failure blocks queued
 scripts from starting, but wait/check settles once in-flight work finishes and
 reports the failure. A retry or pausing the failed LSP hook releases that gate.
+
+After the stdio session ends, the daemon clears stale diagnostics and retries
+up to five times, with delays of 1, 2, 4, 8 and 16 seconds. A server that stays
+initialized for a minute resets the budget. The startup marker keeps wait/check
+pending during backoff, initialization and document replay. Buffered changes
+and previously open documents are replayed from the current working tree.
+After replay, the usual diagnostics grace period applies. Exhausted retries
+settle as a lifecycle failure. An explicit run can then start a new cycle.
+Removing a hook or stopping the daemon cancels its retries.
 
 Once running, the daemon opens pattern-matching documents (`didOpen`/`didChange`/
 `didSave`) so the server publishes diagnostics for them, and forwards

@@ -106,9 +106,9 @@ func TestLSPStartupFailureSettlesAndExplicitRetryRecovers(t *testing.T) {
 					}
 					for _, row := range rows {
 						if row.Hook.ID == hook.ID && row.Status == want {
-							rt.mu.Lock()
+							r.mu.Lock()
 							starting := rt.starting
-							rt.mu.Unlock()
+							r.mu.Unlock()
 							if !starting {
 								return row.LastError
 							}
@@ -141,9 +141,9 @@ func TestLSPStartupFailureSettlesAndExplicitRetryRecovers(t *testing.T) {
 			if err != nil || !resp.Settled || resp.PendingLSP {
 				t.Fatalf("failed startup must settle: %+v, %v", resp, err)
 			}
-			rt.mu.Lock()
+			r.mu.Lock()
 			pending := len(rt.pending)
-			rt.mu.Unlock()
+			r.mu.Unlock()
 			if pending != 0 {
 				t.Fatalf("failed runtime retained %d changes", pending)
 			}

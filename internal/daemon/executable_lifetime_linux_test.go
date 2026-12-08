@@ -76,7 +76,8 @@ HOOKS_TEST_LSP_SERVER=1 exec '%s' -test.run '^TestLSPStartupServer$'
 	}
 	for attempt := range 2 {
 		if attempt == 1 {
-			closeLSPRuntime(r.lspClients["go-lsp"])
+			r.closeLSPClients()
+			r.syncLSPHooks()
 			// Replacing the deleted pathname must not switch the helper to a different
 			// executable on the next launch.
 			if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 99\n"), 0755); err != nil {

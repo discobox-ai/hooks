@@ -136,6 +136,7 @@ type runtimeState struct {
 	drainSignal     chan struct{}
 	snapshotSignal  chan struct{}
 	lspClients      map[string]*lspRuntime
+	lspWorkers      sync.WaitGroup
 	pendingLSP      map[string]time.Time
 
 	// gates holds the Git pre-commit gates this daemon has started.
@@ -240,8 +241,8 @@ func (r *runtimeState) run(parent context.Context) (err error) {
 		if r.watcher != nil {
 			_ = r.watcher.Close()
 		}
-		r.closeLSPClients()
 		r.cancel()
+		r.closeLSPClients()
 		if r.server != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = r.server.Shutdown(ctx)
@@ -1444,7 +1445,7 @@ func (r *runtimeState) waitSnapshot(ctx context.Context) (model.WaitResponse, er
 	running := r.manager.Running()
 	pendingChanges := len(r.pendingBatch) > 0
 	pendingSnapshot := r.snapshotPending || r.snapshotRunning || r.snapshotDirty
-	pendingLSP := len(r.pendingLSP) > 0
+	pendingLSP := r.hasPendingLSPLocked()
 	r.mu.Unlock()
 
 	queued, err := r.store.PendingCount(ctx)
@@ -1467,6 +1468,9 @@ func (r *runtimeState) waitSnapshot(ctx context.Context) (model.WaitResponse, er
 	if err != nil {
 		return model.WaitResponse{}, err
 	}
+	r.mu.Lock()
+	pendingLSP = pendingLSP || r.hasPendingLSPLocked()
+	r.mu.Unlock()
 	return model.WaitResponse{
 		Settled:         !running && !pendingChanges && !eligiblePending && !pendingLSP,
 		Running:         running,
@@ -1606,7 +1610,7 @@ func (r *runtimeState) isIdle() bool {
 	running := r.manager.Running()
 	batch := len(r.pendingBatch) > 0
 	snapshotActive := r.snapshotPending || r.snapshotRunning
-	pendingLSP := len(r.pendingLSP) > 0
+	pendingLSP := r.hasPendingLSPLocked()
 	since := time.Since(r.lastActivity)
 	r.mu.Unlock()
 	if running || batch || snapshotActive || pendingLSP || since < r.cfg.IdleTimeout {

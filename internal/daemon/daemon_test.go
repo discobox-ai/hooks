@@ -214,7 +214,7 @@ func TestWaitSnapshotIncludesPendingLSP(t *testing.T) {
 		t.Fatalf("expected pending LSP to keep wait unsettled, got %+v", resp)
 	}
 
-	r.clearPendingLSP(hook.ID, uri)
+	r.clearPendingLSP(ctx, hook.ID, uri)
 	resp, err = r.waitSnapshot(ctx)
 	if err != nil {
 		t.Fatalf("wait snapshot after clearing pending lsp: %v", err)
