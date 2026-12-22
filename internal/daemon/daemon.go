@@ -303,6 +303,14 @@ func (r *runtimeState) run(parent context.Context) (err error) {
 	if err != nil {
 		return shutdownRequested(err)
 	}
+	// newRuntime discovered hooks before the watcher scanned the tree. A hook
+	// file created between the two may already match the watcher's snapshot and
+	// so never be reported as a change. Discover again now: the watcher reports
+	// a file that differs between this scan and a later one. An invalid hook
+	// file must not stop a daemon that is already answering requests.
+	// reloadDiscovery records the failure, and the watcher reports the edit that
+	// repairs the file.
+	_ = r.reloadDiscovery(r.ctx)
 	if initialSnapshot == nil {
 		initialChanges := initialWorkingTreeChanges(r.ctx, r.cfg.RepoRoot)
 		if len(initialChanges) > 0 {
@@ -886,7 +894,6 @@ func (r *runtimeState) flushBatch() {
 func (r *runtimeState) processChanges(changes []watcher.Change) bool {
 	if batchTouchesHookConfig(changes) {
 		if err := r.reloadDiscovery(r.ctx); err != nil {
-			_ = r.recordEvent("discovery.reload.failed", "", "", "hook discovery reload failed", map[string]any{"repo_root": r.cfg.RepoRoot, "error": err.Error()})
 			return false
 		}
 	}
@@ -1081,7 +1088,14 @@ func (r *runtimeState) currentDiscovery() *parser.Discovery {
 	return r.discovery
 }
 
-func (r *runtimeState) reloadDiscovery(ctx context.Context) error {
+// reloadDiscovery replaces the daemon's hooks with those now on disk. On
+// failure it keeps the current hooks and records discovery.reload.failed.
+func (r *runtimeState) reloadDiscovery(ctx context.Context) (err error) {
+	defer func() {
+		if err != nil {
+			_ = r.recordEvent("discovery.reload.failed", "", "", "hook discovery reload failed", map[string]any{"repo_root": r.cfg.RepoRoot, "error": err.Error()})
+		}
+	}()
 	disc, err := parser.Discover(r.cfg.RepoRoot)
 	if err != nil {
 		return err

@@ -37,8 +37,9 @@ flowchart TD
     store --> discover["discover hooks"]
     discover --> snapshot["load watched_files checkpoint"]
     snapshot --> watch["start watcher"]
-    watch --> debounce["collect 5s quiet batch"]
-    watch --> snapSignal["signal workspace snapshot scheduler"]
+    watch --> rediscover["discover hooks again"]
+    rediscover --> debounce["collect 5s quiet batch"]
+    rediscover --> snapSignal["signal workspace snapshot scheduler"]
     debounce --> ignore["drop node_modules; best-effort drop .gitignore-ignored changes"]
     ignore --> changes["persist observed file changes + diffs"]
     ignore -->|"ignore check failed"| ignoreAudit["emit file.change.ignore.failed; continue unfiltered"]
@@ -207,11 +208,26 @@ exist, it advances the checkpoint only after those changes have been durably
 recorded and matching hooks have been enqueued.
 
 On later restarts, the daemon seeds the watcher with the persisted snapshot so
-the first resync can detect created, modified, and deleted files that changed
-while the daemon was stopped. For watcher batches that contain changes, the
-daemon advances the checkpoint only after observed changes and queued hook work
-are durable. Batches with no semantic changes may update the checkpoint
+the watcher's startup scan can detect created, modified, and deleted files that
+changed while the daemon was stopped. For watcher batches that contain changes,
+the daemon advances the checkpoint only after observed changes and queued hook
+work are durable. Batches with no semantic changes may update the checkpoint
 immediately.
+
+The daemon discovers hooks twice during startup. The first discovery runs
+before the watcher scans the tree. A hook file created after the first discovery
+may already match the watcher's snapshot, and the watcher then never reports it
+as a change. The second discovery runs after `watcher.New` returns, and the
+watcher reports a hook file that differs between its startup scan and a later
+scan. If the second discovery fails, for example on a half-written hook file,
+the daemon keeps the hooks from the first discovery, records
+`discovery.reload.failed`, and keeps running. The next change to a hook file
+runs discovery again.
+
+One gap remains, during startup and at every later reload. The watcher does not
+report a file that is removed and restored with the same content between two
+scans. If discovery runs while the file is missing, the daemon drops that hook
+until another change to a hook file is reported or the daemon restarts.
 
 Checkpoint writes are diffs, not rewrites: each batch upserts the paths it
 reported and deletes the ones that vanished, so write cost tracks the change
