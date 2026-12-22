@@ -55,11 +55,14 @@ pattern semantics as the final policy gate.
 ## Restart Catch-Up
 
 The watcher accepts an `InitialSnapshot` so the daemon can seed it from the last
-persisted `watched_files` checkpoint. On the first periodic resync after restart,
-the watcher compares that persisted snapshot to the current tree and emits
-created, modified, and deleted changes that happened while the daemon was
-stopped. Emitted batches include the new full snapshot so the daemon can replace
-the checkpoint after processing.
+persisted `watched_files` checkpoint. `New` scans the tree before it returns and
+compares the scan with that checkpoint. The first batch holds the created,
+modified, and deleted changes that happened while the daemon was stopped. Because
+`New` always scans, a file that differs between that scan and a later one is
+reported, with or without an `InitialSnapshot`. A file that is removed and
+restored with the same content between two scans is not reported. Emitted
+batches include the new full snapshot so the daemon can replace the checkpoint
+after processing.
 
 Directory entries are compared by path, type, and mode. The watcher diffs
 children independently, so parent directory size and mtime changes do not

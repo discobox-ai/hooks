@@ -11,3 +11,7 @@
 - Ignore directory size and mtime when diffing snapshots. Directory metadata
   can change independently of the watched files, causing false modifications
   when comparing against a persisted checkpoint.
+- Scan the tree in `New` even when `InitialSnapshot` is set. When the first scan
+  waited for the periodic resync, a hook file that was missing during discovery
+  and restored before that resync matched the checkpoint, so the daemon never
+  loaded it (#36).

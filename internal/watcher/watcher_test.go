@@ -103,6 +103,33 @@ func TestWatcherDetectsChangesFromInitialSnapshot(t *testing.T) {
 	}
 }
 
+// A file that InitialSnapshot holds, but that is missing when New returns, must
+// be reported as created when it comes back with the same content.
+func TestWatcherReportsFileRestoredAfterNewWithInitialSnapshot(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "restored.txt")
+	writeFile(t, path, []byte("same"))
+
+	w := newTestWatcher(t, root)
+	initial := w.Snapshot()
+	if err := w.Close(); err != nil {
+		t.Fatalf("close watcher: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	w, err := New(root, Options{Debounce: 25 * time.Millisecond, PeriodicResync: 200 * time.Millisecond, InitialSnapshot: initial})
+	if err != nil {
+		t.Fatalf("new watcher: %v", err)
+	}
+	defer w.Close()
+	writeFile(t, path, []byte("same"))
+
+	assertChange(t, waitForBatch(t, w, 2*time.Second), "restored.txt", Deleted)
+	assertChange(t, waitForBatch(t, w, 2*time.Second), "restored.txt", Created)
+}
+
 func TestDiffSnapshotsOrdersAndClassifiesChanges(t *testing.T) {
 	oldSnap := map[string]Entry{
 		"a.txt": {Path: "a.txt", Size: 1, ModTime: time.Unix(1, 0)},

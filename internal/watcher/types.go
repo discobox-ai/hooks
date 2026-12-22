@@ -58,8 +58,10 @@ type Options struct {
 	// Debounce is the quiet period after native filesystem notifications before a
 	// snapshot diff is emitted. A small default is used when unset.
 	Debounce time.Duration
-	// InitialSnapshot seeds the previous snapshot. When nil, New scans Root and
-	// uses that as the baseline without emitting initial created events.
+	// InitialSnapshot is an earlier snapshot of Root. New scans Root, and the
+	// first batch holds the differences from InitialSnapshot, if there are any.
+	// When nil, New uses its scan as the baseline without emitting initial
+	// created events.
 	InitialSnapshot map[string]Entry
 	// EmitInitial emits a created change for every path in the initial snapshot.
 	// It is ignored when InitialSnapshot is provided.
