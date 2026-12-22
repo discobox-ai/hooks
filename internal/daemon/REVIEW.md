@@ -30,3 +30,8 @@
 - A workspace notification failure invalidates the stream. Keep check pending
   until replacement and replay, since diagnostics from unrelated documents
   cannot validate a batch the server missed.
+- During startup, discover hooks after `watcher.New` returns. The watcher does
+  not report a file that already matches its first snapshot, so a hook file
+  created after an earlier discovery stayed unknown until another hook file
+  changed (#36). Do not claim that the watcher reports every edit: it misses a
+  file removed and restored unchanged between two scans.

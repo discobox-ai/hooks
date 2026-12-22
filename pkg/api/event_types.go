@@ -50,7 +50,7 @@ func KnownEventTypes() []EventTypeInfo {
 			EventDetailInfo{Name: "ended_at", Description: "synthetic end timestamp assigned during recovery", Required: true},
 			EventDetailInfo{Name: "end_reason", Description: "termination reason", Required: true},
 		)},
-		{Type: "discovery.reload.failed", Description: "Hook discovery reload failed after hook configuration changed.", Details: []EventDetailInfo{
+		{Type: "discovery.reload.failed", Description: "Hook discovery failed after hook configuration changed, or when the daemon repeated discovery during startup.", Details: []EventDetailInfo{
 			{Name: "repo_root", Description: "repository root used for discovery", Required: true},
 			{Name: "error", Description: "discovery error", Required: true},
 		}},
