@@ -95,15 +95,19 @@ func New(root string, opts Options) (*Watcher, error) {
 		reported: make(map[string]struct{}),
 	}
 
+	// Scan before returning even with an InitialSnapshot, so later scans are
+	// compared with the tree as it is now and not with the older snapshot.
 	skipped := skippedPaths{}
-	if opts.InitialSnapshot != nil {
-		w.snapshot = cloneSnapshot(opts.InitialSnapshot)
-	} else {
-		w.snapshot, err = w.scan(nil, skipped)
-		if err != nil {
-			_ = fw.Close()
-			cancel()
-			return nil, err
+	w.snapshot, err = w.scan(opts.InitialSnapshot, skipped)
+	if err != nil {
+		_ = fw.Close()
+		cancel()
+		return nil, err
+	}
+	var initial Batch
+	if opts.InitialSnapshot != nil || opts.EmitInitial {
+		if changes := diffSnapshots(opts.InitialSnapshot, w.snapshot); len(changes) > 0 {
+			initial = Batch{Changes: changes, Resync: true, Snapshot: cloneSnapshot(w.snapshot)}
 		}
 	}
 
@@ -115,7 +119,7 @@ func New(root string, opts Options) (*Watcher, error) {
 	// Errors is buffered, so these wait there until the caller reads it.
 	w.reportSkipped(skipped, true)
 
-	go w.run(opts.EmitInitial && opts.InitialSnapshot == nil)
+	go w.run(initial)
 	return w, nil
 }
 
@@ -145,17 +149,14 @@ func (w *Watcher) Snapshot() map[string]Entry {
 	return cloneSnapshot(w.snapshot)
 }
 
-func (w *Watcher) run(emitInitial bool) {
+// run sends the initial batch if it has changes, then watches until Close.
+func (w *Watcher) run(initial Batch) {
 	defer close(w.done)
 	defer close(w.batches)
 	defer close(w.errs)
 
-	if emitInitial {
-		w.mu.Lock()
-		snap := cloneSnapshot(w.snapshot)
-		w.mu.Unlock()
-		var empty map[string]Entry
-		w.sendBatch(Batch{Changes: diffSnapshots(empty, snap), Resync: true, Snapshot: snap})
+	if len(initial.Changes) > 0 {
+		w.sendBatch(initial)
 	}
 
 	var debounce *time.Timer
