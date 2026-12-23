@@ -364,8 +364,8 @@ func (r *runtimeState) runPreCommitHook(ctx context.Context, gateID string, h ho
 	out.RunID = runRow.ID
 	_ = r.recordEvent("hook.run.started", h.ID, runRow.ID, "pre-commit hook run started", map[string]any{"changed_files": len(changedPaths), "changed_paths": changedPaths, "change_ids": []string{}, "invocation_id": runRow.InvocationID, "trigger": models.RunTriggerPreCommit, "gate_id": gateID})
 	logs := &hookLogWriter{runtime: r, hookID: h.ID, runID: runRow.ID}
-	res := runner.Run(ctx, runner.Request{Hook: runnerHookDefinition(h), SessionID: r.cfg.SessionID, RepoRoot: r.cfg.RepoRoot, Workspace: r.cfg.RepoRoot, RunID: runRow.ID, ChangedFiles: changedPaths, IndexTree: indexTree, DBPath: r.cfg.DBPath, SocketPath: r.cfg.SocketPath, OutputWriter: logs})
-	logs.Flush()
+	res := runner.Run(ctx, runner.Request{Hook: runnerHookDefinition(h), SessionID: r.cfg.SessionID, RepoRoot: r.cfg.RepoRoot, Workspace: r.cfg.RepoRoot, RunID: runRow.ID, ChangedFiles: changedPaths, TempDir: r.cfg.TempDir, IndexTree: indexTree, DBPath: r.cfg.DBPath, SocketPath: r.cfg.SocketPath, OutputWriter: logs})
+	logs.finish(res)
 	status := hooks.StatusSuccess
 	if !res.Success {
 		status = hooks.StatusFailure
@@ -374,7 +374,7 @@ func (r *runtimeState) runPreCommitHook(ctx context.Context, gateID string, h ho
 	if res.Err != nil {
 		errMsg = res.Err.Error()
 	}
-	if err := r.store.FinishPreCommitRun(r.ctx, runRow.ID, models.RunResult{Status: status, ExitCode: res.ExitCode, Error: errMsg, FinishedAt: time.Now().UTC()}); err != nil && errMsg == "" {
+	if err := r.store.FinishPreCommitRun(r.ctx, runRow.ID, models.RunResult{Status: status, ExitCode: res.ExitCode, Error: errMsg, ChangedFilesOmitted: res.ChangedFilesOmitted, FinishedAt: time.Now().UTC()}); err != nil && errMsg == "" {
 		errMsg = err.Error()
 	}
 	_ = r.recordEvent("hook.run.finished", h.ID, runRow.ID, "pre-commit hook run finished", map[string]any{"status": string(status), "exit_code": res.ExitCode, "success": res.Success, "error": errMsg, "trigger": models.RunTriggerPreCommit, "gate_id": gateID})

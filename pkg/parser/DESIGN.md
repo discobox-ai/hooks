@@ -126,6 +126,7 @@ Canonical fields:
 | `ignore` | no | file | Hook-specific glob exclusion. |
 | `exclude` | no | file | Alias for `ignore`. |
 | `phase` | no | file | Optional phase gate. Initially only `review` is valid if non-empty. |
+| `changed_files` | no | script | `file` declares that the hook does not need its changed files in the environment: it reads them from the list files or not at all. See the [runner design](../../internal/runner/DESIGN.md#changed-files). |
 | `subagent` | no | ai compatibility | Parsed for compatibility; not used by native runner initially. |
 | `language_id` | lsp | lsp | LSP text document language ID sent in `didOpen` notifications. |
 | `min_severity` | no | lsp | Lowest diagnostic severity that makes the hook fail: `error`, `warning`, `information`/`info`, or `hint`; default `hint`. |
@@ -292,6 +293,7 @@ Fail discovery for a hook file when:
 - `engine` is unsupported
 - `type: file` lacks `pattern`
 - `phase` is non-empty and not `review`
+- `changed_files` is set to a value other than `file`
 - a script or LSP hook fails the shebang or executable-bit rules above
 - the filename cannot produce a stable ID
 

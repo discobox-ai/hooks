@@ -26,7 +26,8 @@ Input should include:
 - repository root
 - run ID
 - output writer
-- changed files JSON / display string
+- changed files
+- directory for the changed file lists
 - inherited or explicit environment values
 - timeout
 
@@ -38,6 +39,8 @@ Output should include:
 - full output or truncated output summary
 - timeout/cancellation flags
 - execution error, if process startup failed
+- whether the hook was not started
+- whether the hook ran with its changed file list left out of the environment
 
 ## Environment Variables
 
@@ -54,6 +57,9 @@ Runner owns public hook environment variables such as:
 - `DISCOBOX_HOOK_RUN_ID`
 - `DISCOBOX_CHANGED_FILES`
 - `DISCOBOX_CHANGED_FILES_JSON`
+- `DISCOBOX_CHANGED_FILES_FILE`
+- `DISCOBOX_CHANGED_FILES_JSON_FILE`
+- `DISCOBOX_CHANGED_FILES_OMITTED`
 - `DISCOBOX_DB_PATH`
 - `DISCOBOX_SOCKET_PATH`
 - `DISCOBOX_INDEX_TREE`: for a pre-commit gate run, the tree ID written from
@@ -61,6 +67,36 @@ Runner owns public hook environment variables such as:
   (`git show <tree>:<path>`, `git diff <tree>`). Empty for every other run.
 
 Do not expose secrets unless a future explicit credential policy is added.
+
+## Changed Files
+
+Operating systems limit the size of a new process's environment, so `Run` also
+writes each run's changed files to two files in a new directory under
+`Request.TempDir`. Only the user who runs the daemon can read the directory.
+`Run` deletes it when the hook ends. A process that outlives its hook must copy
+the list if it still needs it.
+
+| Variable | File content |
+|---|---|
+| `DISCOBOX_CHANGED_FILES_FILE` | One path per line. Every line ends with a newline. |
+| `DISCOBOX_CHANGED_FILES_JSON_FILE` | A JSON array of paths. Only this form holds a path with a newline correctly. |
+
+`DISCOBOX_CHANGED_FILES` and `DISCOBOX_CHANGED_FILES_JSON` hold the list too
+when both fit. The limit applies to each `NAME=value` entry:
+
+| Platform | Limit |
+|---|---|
+| Linux and macOS | 131,071 bytes. Linux cannot start a process with a longer entry. |
+| Windows | 16 MiB of UTF-16 code units. CI starts a PowerShell hook with entries of this size. |
+
+When either variable does not fit, `Run` unsets both, sets
+`DISCOBOX_CHANGED_FILES_OMITTED=1`, and writes a line to the hook's output. The
+variables are unset rather than empty, because an empty list means that no files
+changed. A pre-commit hook is not started in this case unless it declares
+`changed_files: file`.
+
+A language server is not started for a particular list. `BuildEnv` gives it
+empty file variables.
 
 ## Exit Code Normalization
 

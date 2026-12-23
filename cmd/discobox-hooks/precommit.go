@@ -41,10 +41,13 @@ hook daemon, and wait for them. The Git pre-commit hook written by
 install-pre-commit runs this command.
 
 Every pre-commit hook whose pattern matches a staged path, or that has no
-pattern, runs once in the working tree. DISCOBOX_CHANGED_FILES lists the staged
-paths and DISCOBOX_INDEX_TREE names the tree of exactly what is staged. The
-command exits non-zero, failing the commit, when a hook fails, the hooks run
-out of time, or the daemon cannot be reached.`,
+pattern, runs once in the working tree. DISCOBOX_CHANGED_FILES_FILE names a file
+that lists the staged paths, and DISCOBOX_INDEX_TREE names the tree of exactly
+what is staged. DISCOBOX_CHANGED_FILES also lists the paths while they fit in
+the environment. When they do not, a hook without "changed_files: file" in its
+front matter is not started. The command exits non-zero, failing the commit,
+when a hook fails or cannot be started, the hooks run out of time, or the daemon
+cannot be reached.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return a.runPreCommit(cmd, timeout)

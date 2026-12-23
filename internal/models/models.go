@@ -22,32 +22,36 @@ type RunResult struct {
 	ExitCode   int
 	Error      string
 	FinishedAt time.Time
+	// ChangedFilesOmitted reports that the hook ran with its changed file list
+	// left out of the environment.
+	ChangedFilesOmitted bool
 }
 
 // HookDefinition stores one discovered hook definition.
 type HookDefinition struct {
-	ID          string    `gorm:"primaryKey" json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description,omitempty"`
-	Type        string    `json:"type"`
-	Engine      string    `json:"engine"`
-	RunAs       string    `json:"run_as,omitempty"`
-	Blocking    bool      `json:"blocking"`
-	Pattern     string    `json:"pattern,omitempty"`
-	Ignore      []byte    `gorm:"type:json" json:"-"`
-	Phase       string    `json:"phase,omitempty"`
-	Subagent    string    `json:"subagent,omitempty"`
-	LanguageID  string    `json:"language_id,omitempty"`
-	MinSeverity string    `json:"min_severity,omitempty"`
-	Prompt      string    `json:"prompt,omitempty"`
-	AbsPath     string    `json:"abs_path,omitempty"`
-	RelPath     string    `json:"rel_path,omitempty"`
-	HasShebang  bool      `json:"has_shebang"`
-	Executable  bool      `json:"executable"`
-	Extensions  []byte    `gorm:"type:json" json:"-"`
-	ConfigHash  string    `gorm:"index" json:"config_hash,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `gorm:"primaryKey" json:"id"`
+	Name         string    `json:"name"`
+	Description  string    `json:"description,omitempty"`
+	Type         string    `json:"type"`
+	Engine       string    `json:"engine"`
+	RunAs        string    `json:"run_as,omitempty"`
+	Blocking     bool      `json:"blocking"`
+	Pattern      string    `json:"pattern,omitempty"`
+	Ignore       []byte    `gorm:"type:json" json:"-"`
+	Phase        string    `json:"phase,omitempty"`
+	Subagent     string    `json:"subagent,omitempty"`
+	LanguageID   string    `json:"language_id,omitempty"`
+	MinSeverity  string    `json:"min_severity,omitempty"`
+	ChangedFiles string    `json:"changed_files,omitempty"`
+	Prompt       string    `json:"prompt,omitempty"`
+	AbsPath      string    `json:"abs_path,omitempty"`
+	RelPath      string    `json:"rel_path,omitempty"`
+	HasShebang   bool      `json:"has_shebang"`
+	Executable   bool      `json:"executable"`
+	Extensions   []byte    `gorm:"type:json" json:"-"`
+	ConfigHash   string    `gorm:"index" json:"config_hash,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 func (HookDefinition) TableName() string { return "hook_definitions" }
@@ -77,6 +81,9 @@ type HookRun struct {
 	ChangedFiles []byte `gorm:"type:json" json:"-"`
 	ChangeIDs    []byte `gorm:"type:json" json:"-"`
 	Error        string `json:"error,omitempty"`
+	// ChangedFilesOmitted reports that the hook ran with its changed file list
+	// left out of its environment.
+	ChangedFilesOmitted bool `gorm:"not null;default:false" json:"changed_files_omitted,omitempty"`
 	// Trigger says what started the run: empty for the hook queue (file
 	// changes and run requests), RunTriggerPreCommit for a Git commit's gate.
 	Trigger    string     `gorm:"index;not null;default:''" json:"trigger,omitempty"`
