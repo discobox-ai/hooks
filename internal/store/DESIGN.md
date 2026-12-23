@@ -105,9 +105,9 @@ Store changed files as first-class database records. Every observed file change
 gets an `observed_file_changes` row containing path, kind, base commit, and the
 best-effort Git diff for that path against the base commit. Queued hooks carry
 observed change IDs, and hook invocations persist join rows to the change records
-used as invocation inputs. Do not write changed-file payload files for hook
-scripts; expose compact path lists through environment variables and keep durable
-payloads in the database.
+used as invocation inputs. The database is the only lasting record of what
+changed. The runner writes a running hook's changed file lists to temporary
+files and deletes them when the run ends. The store never reads those files.
 
 ## Changed File Carry-Forward
 

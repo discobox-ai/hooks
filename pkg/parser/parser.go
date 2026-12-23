@@ -203,19 +203,20 @@ func ParseFile(repoRoot, path string) (hooks.Hook, error) {
 // lowercased, what is a path, and which spellings are aliases of one field are
 // hook decisions and live here.
 type metadata struct {
-	Name        string
-	Type        string
-	Description string
-	Engine      string
-	RunAs       string
-	Blocking    bool
-	Pattern     string
-	Ignore      []string
-	Phase       string
-	Subagent    string
-	LanguageID  string
-	MinSeverity string
-	Extensions  map[string]any
+	Name         string
+	Type         string
+	Description  string
+	Engine       string
+	RunAs        string
+	Blocking     bool
+	Pattern      string
+	Ignore       []string
+	Phase        string
+	Subagent     string
+	LanguageID   string
+	MinSeverity  string
+	ChangedFiles string
+	Extensions   map[string]any
 }
 
 // knownFields are the keys metadataFrom consumes, and so the ones held back
@@ -225,23 +226,25 @@ var knownFields = []string{
 	"name", "type", "description", "engine", "run_as", "blocking",
 	"pattern", "ignore", "exclude", "phase", "subagent",
 	"language_id", "language", "min_severity", "minimum_severity",
+	"changed_files",
 }
 
 func metadataFrom(fields frontmatter.Fields) metadata {
 	m := metadata{
-		Name:        fields.String("name"),
-		Type:        strings.ToLower(fields.String("type")),
-		Description: fields.String("description"),
-		Engine:      strings.ToLower(fields.String("engine")),
-		RunAs:       strings.ToLower(fields.String("run_as")),
-		Blocking:    fields.Bool("blocking"),
-		Pattern:     filepath.ToSlash(fields.String("pattern")),
-		Ignore:      fields.Strings("ignore", "exclude"),
-		Phase:       strings.ToLower(fields.String("phase")),
-		Subagent:    fields.String("subagent"),
-		LanguageID:  fields.String("language_id", "language"),
-		MinSeverity: strings.ToLower(fields.String("min_severity", "minimum_severity")),
-		Extensions:  fields.Except(knownFields...),
+		Name:         fields.String("name"),
+		Type:         strings.ToLower(fields.String("type")),
+		Description:  fields.String("description"),
+		Engine:       strings.ToLower(fields.String("engine")),
+		RunAs:        strings.ToLower(fields.String("run_as")),
+		Blocking:     fields.Bool("blocking"),
+		Pattern:      filepath.ToSlash(fields.String("pattern")),
+		Ignore:       fields.Strings("ignore", "exclude"),
+		Phase:        strings.ToLower(fields.String("phase")),
+		Subagent:     fields.String("subagent"),
+		LanguageID:   fields.String("language_id", "language"),
+		MinSeverity:  strings.ToLower(fields.String("min_severity", "minimum_severity")),
+		ChangedFiles: strings.ToLower(fields.String("changed_files")),
+		Extensions:   fields.Except(knownFields...),
 	}
 	for i := range m.Ignore {
 		m.Ignore[i] = filepath.ToSlash(m.Ignore[i])
@@ -274,7 +277,8 @@ func buildHook(rel, abs, filename string, data []byte, mode fs.FileMode, pf fron
 		Type: hooks.HookType(m.Type), Engine: engine, RunAs: runAs, Blocking: m.Blocking,
 		Pattern: m.Pattern, Ignore: m.Ignore, Phase: m.Phase,
 		Subagent: m.Subagent, LanguageID: m.LanguageID, MinSeverity: m.MinSeverity,
-		AbsPath: abs, RelPath: rel, HasShebang: pf.HasShebang,
+		ChangedFiles: hooks.ChangedFiles(m.ChangedFiles),
+		AbsPath:      abs, RelPath: rel, HasShebang: pf.HasShebang,
 		Executable: mode&0111 != 0, Extensions: m.Extensions,
 	}
 	if len(h.Extensions) == 0 {
@@ -307,6 +311,9 @@ func validateHook(h hooks.Hook, data []byte) error {
 	}
 	if h.Type == hooks.HookTypeFile && strings.TrimSpace(h.Pattern) == "" {
 		return fieldError(h.RelPath, "pattern", "file hooks require pattern")
+	}
+	if !h.ChangedFiles.Valid() {
+		return fieldError(h.RelPath, "changed_files", "unsupported changed_files %q: the only value is %q", h.ChangedFiles, hooks.ChangedFilesFile)
 	}
 	if h.Phase != "" {
 		if h.Phase == "all" {

@@ -452,3 +452,20 @@ func writeHook(t *testing.T, root, name, content string, mode os.FileMode) strin
 	}
 	return path
 }
+
+func TestParseChangedFilesDeclaration(t *testing.T) {
+	root := t.TempDir()
+	file := func(value string) string {
+		return "#!/bin/sh\n#---\n# type: pre-commit\n# changed_files: " + value + "\n#---\n"
+	}
+	hook, err := ParseFile(root, writeHook(t, root, "lint.sh", file("file"), 0o755))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hook.ChangedFiles != hooks.ChangedFilesFile || hook.Extensions != nil {
+		t.Fatalf("ChangedFiles = %q, extensions = %v", hook.ChangedFiles, hook.Extensions)
+	}
+	if _, err := ParseFile(root, writeHook(t, root, "bad.sh", file("env"), 0o755)); err == nil || !strings.Contains(err.Error(), "changed_files") {
+		t.Fatalf("ParseFile with an unknown value: err = %v", err)
+	}
+}

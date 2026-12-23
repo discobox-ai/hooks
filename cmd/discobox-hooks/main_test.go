@@ -1236,3 +1236,22 @@ func TestCheckOutputsIncludesLSPLifecycleError(t *testing.T) {
 		t.Fatalf("missing lifecycle error: %+v", outputs)
 	}
 }
+
+func TestCheckWarnsAboutPassesWithoutTheChangedFiles(t *testing.T) {
+	statuses := []client.HookStatus{
+		{Hook: hooks.Hook{ID: "lint", RelPath: ".discobox/hooks/lint.sh"}, Status: hooks.StatusSuccess, LastRunOmittedChangedFiles: true},
+		{Hook: hooks.Hook{ID: "declared", ChangedFiles: hooks.ChangedFilesFile}, Status: hooks.StatusSuccess, LastRunOmittedChangedFiles: true},
+		{Hook: hooks.Hook{ID: "small"}, Status: hooks.StatusSuccess},
+	}
+	unchecked := uncheckedHooks(statuses)
+	if len(unchecked) != 1 || unchecked[0].HookID != "lint" {
+		t.Fatalf("unchecked = %+v, want lint only", unchecked)
+	}
+	var b strings.Builder
+	writeUncheckedHooks(&b, unchecked)
+	for _, want := range []string{"warning: hook lint", "may not have checked every file", ".discobox/hooks/lint.sh", "changed_files: file"} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatalf("warning %q does not contain %q", b.String(), want)
+		}
+	}
+}

@@ -75,7 +75,9 @@ func (s *Service) ListHooks(ctx context.Context) ([]model.HookStatus, error) {
 			FailCount:  row.FailCount,
 			LastRunID:  row.LastRunID,
 			LastError:  row.LastError,
-			UpdatedAt:  row.UpdatedAt,
+
+			LastRunOmittedChangedFiles: row.LastRunOmittedChangedFiles,
+			UpdatedAt:                  row.UpdatedAt,
 		})
 	}
 	return out, nil

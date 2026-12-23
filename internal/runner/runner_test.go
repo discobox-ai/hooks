@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -30,7 +31,11 @@ func TestBuildEnvConstructsDiscoboxContract(t *testing.T) {
 		Env:          map[string]string{"CUSTOM": "override", "EXTRA": "value"},
 	}
 
-	env := envMap(BuildEnv(req, `["a.go","dir/b.go"]`))
+	list, err := newChangedFileList(req.ChangedFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := envMap(buildEnv(req, list))
 
 	assertEnv(t, env, "PATH", "/bin")
 	assertEnv(t, env, "CUSTOM", "override")
@@ -53,7 +58,7 @@ func TestBuildEnvConstructsDiscoboxContract(t *testing.T) {
 
 func TestBuildEnvClearsInheritedIndexTreeOutsideAGate(t *testing.T) {
 	req := Request{Hook: HookDefinition{ID: "hook-id"}, Environ: []string{"DISCOBOX_INDEX_TREE=stale"}}
-	env := envMap(BuildEnv(req, `[]`))
+	env := envMap(BuildEnv(req))
 	assertEnv(t, env, "DISCOBOX_INDEX_TREE", "")
 }
 
@@ -168,6 +173,30 @@ sleep 5
 	time.Sleep(1200 * time.Millisecond)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("process group child was not killed; marker stat err=%v", err)
+	}
+}
+
+func TestRunStartsWhenChangedFilesOutgrowTheEnvironment(t *testing.T) {
+	repo := t.TempDir()
+	script := writePlatformScript(t, repo, "hook", `#!/bin/sh
+echo ran
+`, `Write-Output ran
+`)
+	changed := make([]string, 5000)
+	for i := range changed {
+		changed[i] = fmt.Sprintf("internal/some/package/directory/file_%05d.go", i)
+	}
+	res := Run(context.Background(), Request{
+		Hook:         HookDefinition{ID: "h1", Type: "file", Command: script},
+		RepoRoot:     repo,
+		ChangedFiles: changed,
+		Environ:      os.Environ(),
+	})
+	if !res.Success {
+		t.Fatalf("Run with %d changed files: exit=%d err=%v output=%q, want success", len(changed), res.ExitCode, res.Err, res.Output)
+	}
+	if !strings.Contains(res.Output, "ran") {
+		t.Fatalf("Output = %q, want the hook's output", res.Output)
 	}
 }
 
