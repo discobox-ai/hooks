@@ -1,7 +1,8 @@
 # 26-12-22-318 — Hooks read the changed file list from a file, and lists too large for the environment are left out of it
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-22
+- Accepted by merging #35, 2026-12-23
 
 ## Context
 
