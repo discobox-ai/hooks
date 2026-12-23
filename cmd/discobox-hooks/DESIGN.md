@@ -88,7 +88,11 @@ Initial command surface:
   the root `DESIGN.md` Execution Semantics.
 - `check`: wait for eligible work to settle and report unsuccessful hooks.
   LSP output includes lifecycle errors as well as retained diagnostics, so a
-  failed startup reports its cause even when no diagnostics exist.
+  failed startup reports its cause even when no diagnostics exist. It also names
+  each hook whose latest run passed with its changed file list left out of the
+  environment and that does not declare `changed_files: file`. These warnings
+  are in the text and JSON (`unchecked`) output, and do not change the exit
+  code.
 - `pause` / `resume`: global execution control.
 - `pause <hook-id>` / `resume <hook-id>`: per-hook execution control.
 - `output [all|hook-id ...]`: print captured output for each selected hook's

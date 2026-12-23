@@ -34,6 +34,7 @@ erDiagram
         json ignore
         string phase
         string subagent
+        string changed_files
         string prompt
         string abs_path
         string rel_path
@@ -77,6 +78,7 @@ erDiagram
         json changed_files
         json change_ids
         string error
+        bool changed_files_omitted
         datetime started_at
         datetime finished_at
     }

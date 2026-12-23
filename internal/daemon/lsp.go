@@ -185,7 +185,7 @@ func (r *runtimeState) startLSPHook(ctx context.Context, hook hooks.Hook, rt *ls
 		Command:           hook.AbsPath,
 		RepoRoot:          r.cfg.RepoRoot,
 		LanguageID:        hook.LanguageID,
-		Env:               runner.BuildEnv(req, "[]"),
+		Env:               runner.BuildEnv(req),
 		OnDiagnostic: func(uri string, diagnostics []lspclient.Diagnostic) {
 			if ctx.Err() != nil || !r.isCurrentLSPRuntime(hook.ID, rt) {
 				return

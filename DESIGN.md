@@ -110,13 +110,14 @@ non-zero when its feedback should block progress:
 # name: Claude Review
 # type: file
 # pattern: "**/*.go"
+# changed_files: file
 #---
 set -euo pipefail
 
-prompt="Review these changed files. Reply SUCCESS if acceptable, otherwise FEEDBACK.
-
-$DISCOBOX_CHANGED_FILES_JSON"
-response="$(claude -p "$prompt")"
+response="$({
+  echo "Review these changed files. Reply SUCCESS if acceptable, otherwise FEEDBACK."
+  cat "$DISCOBOX_CHANGED_FILES_JSON_FILE"
+} | claude -p)"
 printf '%s\n' "$response"
 
 case "$response" in
@@ -212,15 +213,28 @@ contract variables, including at least:
 - `DISCOBOX_HOOK_RUN_ID`
 - `DISCOBOX_CHANGED_FILES`
 - `DISCOBOX_CHANGED_FILES_JSON`
+- `DISCOBOX_CHANGED_FILES_FILE`
+- `DISCOBOX_CHANGED_FILES_JSON_FILE`
+- `DISCOBOX_CHANGED_FILES_OMITTED`
 - `DISCOBOX_DB_PATH`
 - `DISCOBOX_SOCKET_PATH`
 - `DISCOBOX_INDEX_TREE` (pre-commit gate runs only; see Pre-Commit Integration)
+
+Every script hook run gets its changed files in two temporary files, which the
+runner deletes when the run ends. When the list is too large for the
+environment, the hook reads it from those files. The
+[runner design](internal/runner/DESIGN.md#changed-files) has the rules. A hook
+that cannot be started has the reason written to its run's log. `check` warns
+about a hook that passed without the list in its environment, unless the hook
+declares `changed_files: file`.
 
 Persist hook output as line-oriented database log rows for each run. Each output
 line should also emit a `hook.log` event so live watchers can stream output from
 the daemon audit/event feed. Persist every observed file change as a database row
 with its base commit and per-file Git diff; hook invocations link to those change
-record IDs instead of writing payload files under the state directory.
+record IDs instead of writing payload files under the state directory. The one exception is
+the two changed file lists of a running hook. The daemon never reads them back,
+and they are deleted when the run ends.
 
 Workspace snapshots are persisted separately from hook inputs. They use a
 snapshot quiet period plus a minimum capture interval, run asynchronously, and
@@ -277,7 +291,11 @@ daemon. The CLI resolves the session from `--session-id`, then
 `DISCOBOX_SESSION_ID`, then the repository-root hash.
 
 Hooks run in the working tree and receive the staged paths in
-`DISCOBOX_CHANGED_FILES` and `DISCOBOX_CHANGED_FILES_JSON`. Hooks can read the
+`DISCOBOX_CHANGED_FILES` and `DISCOBOX_CHANGED_FILES_JSON`, and in the files
+that `DISCOBOX_CHANGED_FILES_FILE` and `DISCOBOX_CHANGED_FILES_JSON_FILE` name.
+When the list is too large for the environment, a pre-commit hook is not started
+and the commit is blocked, unless the hook declares `changed_files: file`. Hooks
+can read the
 exact staged bytes with `git show "$DISCOBOX_INDEX_TREE:<path>"`. The CLI warns
 when a staged path also has unstaged edits.
 

@@ -101,8 +101,11 @@ type StatusRow struct {
 	RunCount   int64        `json:"run_count"`
 	FailCount  int64        `json:"fail_count"`
 	LastRunID  string       `json:"last_run_id,omitempty"`
-	LastError  string       `json:"last_error,omitempty"`
-	UpdatedAt  time.Time    `json:"updated_at"`
+	// LastRunOmittedChangedFiles reports that the run named by LastRunID passed
+	// with its changed file list left out of its environment.
+	LastRunOmittedChangedFiles bool      `json:"last_run_omitted_changed_files,omitempty"`
+	LastError                  string    `json:"last_error,omitempty"`
+	UpdatedAt                  time.Time `json:"updated_at"`
 }
 
 // RunRow is returned by ListRuns.
@@ -625,6 +628,7 @@ func (s *Store) FinishRun(ctx context.Context, runID string, result models.RunRe
 		run.Status = string(result.Status)
 		run.ExitCode = result.ExitCode
 		run.Error = result.Error
+		run.ChangedFilesOmitted = result.ChangedFilesOmitted
 		run.FinishedAt = &finished
 		if err := tx.Save(&run).Error; err != nil {
 			return err
@@ -715,6 +719,7 @@ func (s *Store) FinishPreCommitRun(ctx context.Context, runID string, result mod
 		run.Status = string(result.Status)
 		run.ExitCode = result.ExitCode
 		run.Error = result.Error
+		run.ChangedFilesOmitted = result.ChangedFilesOmitted
 		run.FinishedAt = &finished
 		if err := tx.Save(&run).Error; err != nil {
 			return err
@@ -925,6 +930,7 @@ func (s *Store) ListStatus(ctx context.Context) ([]StatusRow, error) {
 		return nil, err
 	}
 	out := make([]StatusRow, 0, len(defs))
+	var lastRunIDs []string
 	for _, def := range defs {
 		var st models.HookStatus
 		if err := s.read.WithContext(ctx).First(&st, "hook_id = ?", def.ID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -934,7 +940,17 @@ func (s *Store) ListStatus(ctx context.Context) ([]StatusRow, error) {
 		if err != nil {
 			return nil, err
 		}
+		if st.LastRunID != "" {
+			lastRunIDs = append(lastRunIDs, st.LastRunID)
+		}
 		out = append(out, StatusRow{Hook: h, ConfigHash: def.ConfigHash, Status: hooks.Status(st.Status), Paused: st.Paused, RunCount: st.RunCount, FailCount: st.FailCount, LastRunID: st.LastRunID, LastError: st.LastError, UpdatedAt: st.UpdatedAt})
+	}
+	var omitted []string
+	if err := s.read.WithContext(ctx).Model(&models.HookRun{}).Where("id IN ? AND status = ? AND changed_files_omitted = ?", lastRunIDs, string(hooks.StatusSuccess), true).Pluck("id", &omitted).Error; err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].LastRunOmittedChangedFiles = slices.Contains(omitted, out[i].LastRunID)
 	}
 	return out, nil
 }
@@ -1599,7 +1615,7 @@ func definitionFromHook(h hooks.Hook, now time.Time) (models.HookDefinition, err
 	if err != nil {
 		return models.HookDefinition{}, err
 	}
-	return models.HookDefinition{ID: h.ID, Name: h.Name, Description: h.Description, Type: string(h.Type), Engine: string(h.Engine), RunAs: string(h.RunAs), Blocking: h.Blocking, Pattern: h.Pattern, Ignore: ignore, Phase: h.Phase, Subagent: h.Subagent, LanguageID: h.LanguageID, MinSeverity: h.MinSeverity, Prompt: h.Prompt, AbsPath: h.AbsPath, RelPath: h.RelPath, HasShebang: h.HasShebang, Executable: h.Executable, Extensions: ext, ConfigHash: hash, CreatedAt: now, UpdatedAt: now}, nil
+	return models.HookDefinition{ID: h.ID, Name: h.Name, Description: h.Description, Type: string(h.Type), Engine: string(h.Engine), RunAs: string(h.RunAs), Blocking: h.Blocking, Pattern: h.Pattern, Ignore: ignore, Phase: h.Phase, Subagent: h.Subagent, LanguageID: h.LanguageID, MinSeverity: h.MinSeverity, ChangedFiles: string(h.ChangedFiles), Prompt: h.Prompt, AbsPath: h.AbsPath, RelPath: h.RelPath, HasShebang: h.HasShebang, Executable: h.Executable, Extensions: ext, ConfigHash: hash, CreatedAt: now, UpdatedAt: now}, nil
 }
 
 func definitionToHook(d models.HookDefinition) (hooks.Hook, error) {
@@ -1615,7 +1631,7 @@ func definitionToHook(d models.HookDefinition) (hooks.Hook, error) {
 			return hooks.Hook{}, err
 		}
 	}
-	return hooks.Hook{ID: d.ID, Name: d.Name, Description: d.Description, Type: hooks.HookType(d.Type), Engine: hooks.HookEngine(d.Engine), RunAs: hooks.RunAs(d.RunAs), Blocking: d.Blocking, Pattern: d.Pattern, Ignore: ignore, Phase: d.Phase, Subagent: d.Subagent, LanguageID: d.LanguageID, MinSeverity: d.MinSeverity, Prompt: d.Prompt, AbsPath: d.AbsPath, RelPath: d.RelPath, HasShebang: d.HasShebang, Executable: d.Executable, Extensions: ext}, nil
+	return hooks.Hook{ID: d.ID, Name: d.Name, Description: d.Description, Type: hooks.HookType(d.Type), Engine: hooks.HookEngine(d.Engine), RunAs: hooks.RunAs(d.RunAs), Blocking: d.Blocking, Pattern: d.Pattern, Ignore: ignore, Phase: d.Phase, Subagent: d.Subagent, LanguageID: d.LanguageID, MinSeverity: d.MinSeverity, ChangedFiles: hooks.ChangedFiles(d.ChangedFiles), Prompt: d.Prompt, AbsPath: d.AbsPath, RelPath: d.RelPath, HasShebang: d.HasShebang, Executable: d.Executable, Extensions: ext}, nil
 }
 
 func pendingChangedFiles(p models.PendingHook) ([]models.ChangedFile, error) {

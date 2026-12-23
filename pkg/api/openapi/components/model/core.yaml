@@ -20,6 +20,8 @@ HookStatus:
       type: string
     last_error:
       type: string
+    last_run_omitted_changed_files:
+      type: boolean
     updated_at:
       type: string
       format: date-time
@@ -54,6 +56,8 @@ Hook:
     language_id:
       type: string
     min_severity:
+      type: string
+    changed_files:
       type: string
     prompt:
       type: string
