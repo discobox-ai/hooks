@@ -6,8 +6,8 @@
 # phase: review
 #---
 
-# golangci-lint, repocheck, shellcheck and actionlint, as `task check` defines
-# them.
+# golangci-lint, repovet, repocheck, shellcheck and actionlint, as `task check`
+# defines them.
 
 set -euo pipefail
 

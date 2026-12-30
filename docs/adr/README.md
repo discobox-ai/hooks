@@ -13,12 +13,9 @@ date it was written plus three random digits.
 
 ## Index
 
-<!-- repostd:adr-index -->
-| ADR | Title | Status |
-|---|---|---|
-| [26-11-24-740](26-11-24-740-a-sessions-runtime-files-live-in-one-short-directory-keyed-by-a-digest.md) | A session's runtime files live in one short directory keyed by a digest | Accepted |
-| [26-11-24-767](26-11-24-767-run-git-pre-commit-hooks-through-the-resolved-session-daemon.md) | Run Git pre-commit hooks through the committer's resolved session daemon, as a synchronous gate outside the file-hook queue | Accepted |
-| [26-11-25-832](26-11-25-832-on-windows-hooks-are-powershell-scripts-and-each-platform-ignores-the-others.md) | On Windows, hooks are PowerShell scripts, and each platform ignores the other's | Accepted |
-| [26-12-08-451](26-12-08-451-recover-lsp-hooks-after-server-exit.md) | Recover LSP hooks after server exit | Accepted |
-| [26-12-22-318](26-12-22-318-hooks-read-the-changed-file-list-from-a-file.md) | Hooks read the changed file list from a file, and lists too large for the environment are left out of it | Proposed |
-<!-- /repostd:adr-index -->
+The index is printed from the ADR files, never kept in a file:
+`repocheck adr` (`go tool repocheck adr` in a Go repo) prints every ADR's ID,
+title and status, and `repocheck adr -status proposed` only those whose
+status starts so. Never add an index table or a list of ADRs here: every
+ADR pull request would add a line to it, and each one merged would leave
+every other open one conflicting.
