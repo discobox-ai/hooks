@@ -15,8 +15,9 @@
     in
     {
       # Everything `go tool task <target>` needs that is not a Go program.
-      # Go tools (task, golangci-lint, repocheck, generators) are pinned by
-      # go.mod `tool` directives and deliberately absent here: two pins drift.
+      # Go tools (task, golangci-lint, repocheck, repovet, generators) are pinned
+      # by go.mod `tool` directives, and actionlint by a versioned `go run` in
+      # Taskfile.yml. They are deliberately absent here: two pins drift.
       devShells = forSystems (
         system:
         let
@@ -28,7 +29,6 @@
               pkgs.go
               pkgs.git
               pkgs.shellcheck
-              pkgs.actionlint
             ];
             # go.mod's go directive picks the toolchain; nixpkgs' go only
             # bootstraps it.

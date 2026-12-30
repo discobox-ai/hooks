@@ -15,9 +15,9 @@ an overlong path before starting a daemon and suggests a shorter
 XDG_RUNTIME_DIR.
 
 The repository's own `.discobox/hooks` run `go tool task` targets, and
-`check` needs actionlint from the flake. To drive the `review` phase, start the
-daemon from `nix develop` (in a copy of the checkout, not the checkout itself),
-or the hook fails with `actionlint: executable file not found`.
+`check` needs shellcheck, which is not a Go program. To drive the `review`
+phase, work in a copy of the checkout, not the checkout itself. If shellcheck
+is not installed, start the daemon from `nix develop`.
 
 For LSP startup failure, define an executable file hook with `engine: lsp`,
 `pattern: "**/*.go"`, and `language_id: go` that exits nonzero on startup.
