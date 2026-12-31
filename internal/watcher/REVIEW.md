@@ -15,3 +15,6 @@
   waited for the periodic resync, a hook file that was missing during discovery
   and restored before that resync matched the checkpoint, so the daemon never
   loaded it (#36).
+- Wait for the expected path and change kind in permission-transition tests.
+  A rescan can report the directory's mode change in a separate batch from
+  a file creation or edit.
