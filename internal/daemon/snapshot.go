@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,6 +39,12 @@ func (r *runtimeState) captureWorkspaceSnapshot(ctx context.Context) (*store.Wor
 	if err != nil {
 		return nil, err
 	}
+	// The daemon's own files can be inside the repository. A running hook's
+	// changed file lists are deleted when it ends, which may be during capture.
+	ignore := ignoreHookRuntimePaths(r.cfg)
+	candidates = slices.DeleteFunc(candidates, func(c workspaceSnapshotCandidate) bool {
+		return ignore(c.path, watcher.Entry{})
+	})
 	if len(candidates) == 0 {
 		return nil, nil
 	}

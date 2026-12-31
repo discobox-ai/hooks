@@ -166,9 +166,10 @@ its own `daemon_sessions` row and emits `daemon.started`. It updates
 
 ## Ignore Policy
 
-The watcher always prunes `.git` and `node_modules` directory trees. It also
-ignores the database, the socket, and the temporary directory, which can be
-inside the repository when the home directory is a Git repository. Before the
+The watcher always prunes `.git` and `node_modules` directory trees. The
+database, the socket, and the temporary directory can be inside the repository
+when the home directory is a Git repository. The watcher and workspace snapshot
+capture ignore those three paths, and so does every other read of `git status`. Before the
 daemon records observed changes or matches hooks, it also attempts to drop paths
 ignored by Git ignore rules from `.gitignore` and related Git ignore sources.
 That Git ignore filtering is best-effort: if the Git ignore check fails, the

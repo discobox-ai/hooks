@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -312,7 +313,7 @@ func (r *runtimeState) run(parent context.Context) (err error) {
 	// repairs the file.
 	_ = r.reloadDiscovery(r.ctx)
 	if initialSnapshot == nil {
-		initialChanges := initialWorkingTreeChanges(r.ctx, r.cfg.RepoRoot)
+		initialChanges := r.workingTreeChanges(r.ctx)
 		if len(initialChanges) > 0 {
 			// The checkpoint holds no rows yet, so the flush that records these
 			// changes has to write the whole snapshot rather than a diff. The
@@ -980,6 +981,15 @@ func cloneWatcherSnapshot(in map[string]watcher.Entry) map[string]watcher.Entry 
 	out := make(map[string]watcher.Entry, len(in))
 	maps.Copy(out, in)
 	return out
+}
+
+// workingTreeChanges returns the working-tree changes against HEAD, without the
+// daemon's own files.
+func (r *runtimeState) workingTreeChanges(ctx context.Context) []watcher.Change {
+	ignore := ignoreHookRuntimePaths(r.cfg)
+	return slices.DeleteFunc(initialWorkingTreeChanges(ctx, r.cfg.RepoRoot), func(c watcher.Change) bool {
+		return ignore(c.Path, watcher.Entry{})
+	})
 }
 
 func initialWorkingTreeChanges(ctx context.Context, repoRoot string) []watcher.Change {

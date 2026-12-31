@@ -35,3 +35,7 @@
   created after an earlier discovery stayed unknown until another hook file
   changed (#36). Do not claim that the watcher reports every edit: it misses a
   file removed and restored unchanged between two scans.
+- Filter the daemon's own paths (`ignoreHookRuntimePaths`) out of anything
+  that reads the work tree, not only the watcher. Snapshot capture reads `git
+  status`, so it listed the changed file lists of a running hook, which can be
+  deleted before `git add` reaches them.
