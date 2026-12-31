@@ -60,28 +60,39 @@ func (r RunAs) Valid() bool {
 	}
 }
 
+// ChangedFiles is a hook's declaration of how it reads its changed files.
+type ChangedFiles string
+
+// ChangedFilesFile declares that a hook does not need the changed files in its
+// environment: it reads them from the list files, or does not read them.
+const ChangedFilesFile ChangedFiles = "file"
+
+// Valid reports whether c is a supported declaration. Empty declares nothing.
+func (c ChangedFiles) Valid() bool { return c == "" || c == ChangedFilesFile }
+
 // Hook is the public model for a discovered hook definition. It is intentionally
 // independent from daemon, runner, and persistence-specific state.
 type Hook struct {
-	ID          string         `json:"id"`
-	Name        string         `json:"name"`
-	Description string         `json:"description,omitempty"`
-	Type        HookType       `json:"type"`
-	Engine      HookEngine     `json:"engine"`
-	RunAs       RunAs          `json:"run_as,omitempty"`
-	Blocking    bool           `json:"blocking,omitempty"`
-	Pattern     string         `json:"pattern,omitempty"`
-	Ignore      []string       `json:"ignore,omitempty"`
-	Phase       string         `json:"phase,omitempty"`
-	Subagent    string         `json:"subagent,omitempty"`
-	LanguageID  string         `json:"language_id,omitempty"`
-	MinSeverity string         `json:"min_severity,omitempty"`
-	Prompt      string         `json:"prompt,omitempty"`
-	AbsPath     string         `json:"abs_path"`
-	RelPath     string         `json:"rel_path"`
-	HasShebang  bool           `json:"has_shebang,omitempty"`
-	Executable  bool           `json:"executable,omitempty"`
-	Extensions  map[string]any `json:"extensions,omitempty"`
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	Description  string         `json:"description,omitempty"`
+	Type         HookType       `json:"type"`
+	Engine       HookEngine     `json:"engine"`
+	RunAs        RunAs          `json:"run_as,omitempty"`
+	Blocking     bool           `json:"blocking,omitempty"`
+	Pattern      string         `json:"pattern,omitempty"`
+	Ignore       []string       `json:"ignore,omitempty"`
+	Phase        string         `json:"phase,omitempty"`
+	Subagent     string         `json:"subagent,omitempty"`
+	LanguageID   string         `json:"language_id,omitempty"`
+	MinSeverity  string         `json:"min_severity,omitempty"`
+	ChangedFiles ChangedFiles   `json:"changed_files,omitempty"`
+	Prompt       string         `json:"prompt,omitempty"`
+	AbsPath      string         `json:"abs_path"`
+	RelPath      string         `json:"rel_path"`
+	HasShebang   bool           `json:"has_shebang,omitempty"`
+	Executable   bool           `json:"executable,omitempty"`
+	Extensions   map[string]any `json:"extensions,omitempty"`
 }
 
 // IsScript reports whether h is a script hook.

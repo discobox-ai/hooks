@@ -1357,6 +1357,12 @@ func (s *Hook) encodeFields(e *jx.Encoder) {
 		}
 	}
 	{
+		if s.ChangedFiles.Set {
+			e.FieldStart("changed_files")
+			s.ChangedFiles.Encode(e)
+		}
+	}
+	{
 		if s.Prompt.Set {
 			e.FieldStart("prompt")
 			s.Prompt.Encode(e)
@@ -1390,7 +1396,7 @@ func (s *Hook) encodeFields(e *jx.Encoder) {
 	}
 }
 
-var jsonFieldsNameOfHook = [19]string{
+var jsonFieldsNameOfHook = [20]string{
 	0:  "id",
 	1:  "name",
 	2:  "description",
@@ -1404,12 +1410,13 @@ var jsonFieldsNameOfHook = [19]string{
 	10: "subagent",
 	11: "language_id",
 	12: "min_severity",
-	13: "prompt",
-	14: "abs_path",
-	15: "rel_path",
-	16: "has_shebang",
-	17: "executable",
-	18: "extensions",
+	13: "changed_files",
+	14: "prompt",
+	15: "abs_path",
+	16: "rel_path",
+	17: "has_shebang",
+	18: "executable",
+	19: "extensions",
 }
 
 // Decode decodes Hook from json.
@@ -1564,6 +1571,16 @@ func (s *Hook) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"min_severity\"")
 			}
+		case "changed_files":
+			if err := func() error {
+				s.ChangedFiles.Reset()
+				if err := s.ChangedFiles.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"changed_files\"")
+			}
 		case "prompt":
 			if err := func() error {
 				s.Prompt.Reset()
@@ -1575,7 +1592,7 @@ func (s *Hook) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"prompt\"")
 			}
 		case "abs_path":
-			requiredBitSet[1] |= 1 << 6
+			requiredBitSet[1] |= 1 << 7
 			if err := func() error {
 				v, err := d.Str()
 				s.AbsPath = string(v)
@@ -1587,7 +1604,7 @@ func (s *Hook) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"abs_path\"")
 			}
 		case "rel_path":
-			requiredBitSet[1] |= 1 << 7
+			requiredBitSet[2] |= 1 << 0
 			if err := func() error {
 				v, err := d.Str()
 				s.RelPath = string(v)
@@ -1639,8 +1656,8 @@ func (s *Hook) Decode(d *jx.Decoder) error {
 	var failures []validate.FieldError
 	for i, mask := range [3]uint8{
 		0b00011011,
-		0b11000000,
-		0b00000000,
+		0b10000000,
+		0b00000001,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.
@@ -1836,12 +1853,18 @@ func (s *HookStatus) encodeFields(e *jx.Encoder) {
 		}
 	}
 	{
+		if s.LastRunOmittedChangedFiles.Set {
+			e.FieldStart("last_run_omitted_changed_files")
+			s.LastRunOmittedChangedFiles.Encode(e)
+		}
+	}
+	{
 		e.FieldStart("updated_at")
 		json.EncodeDateTime(e, s.UpdatedAt)
 	}
 }
 
-var jsonFieldsNameOfHookStatus = [9]string{
+var jsonFieldsNameOfHookStatus = [10]string{
 	0: "hook",
 	1: "config_hash",
 	2: "status",
@@ -1850,7 +1873,8 @@ var jsonFieldsNameOfHookStatus = [9]string{
 	5: "fail_count",
 	6: "last_run_id",
 	7: "last_error",
-	8: "updated_at",
+	8: "last_run_omitted_changed_files",
+	9: "updated_at",
 }
 
 // Decode decodes HookStatus from json.
@@ -1948,8 +1972,18 @@ func (s *HookStatus) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"last_error\"")
 			}
+		case "last_run_omitted_changed_files":
+			if err := func() error {
+				s.LastRunOmittedChangedFiles.Reset()
+				if err := s.LastRunOmittedChangedFiles.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"last_run_omitted_changed_files\"")
+			}
 		case "updated_at":
-			requiredBitSet[1] |= 1 << 0
+			requiredBitSet[1] |= 1 << 1
 			if err := func() error {
 				v, err := json.DecodeDateTime(d)
 				s.UpdatedAt = v
@@ -1971,7 +2005,7 @@ func (s *HookStatus) Decode(d *jx.Decoder) error {
 	var failures []validate.FieldError
 	for i, mask := range [2]uint8{
 		0b00111101,
-		0b00000001,
+		0b00000010,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.

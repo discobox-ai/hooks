@@ -385,25 +385,26 @@ func (*ExecutionResponse) hooksSetHookExecutionRes() {}
 
 // Ref: #/Hook
 type Hook struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Description OptString         `json:"description"`
-	Type        HookType          `json:"type"`
-	Engine      HookEngine        `json:"engine"`
-	RunAs       OptRunAs          `json:"run_as"`
-	Blocking    OptBool           `json:"blocking"`
-	Pattern     OptString         `json:"pattern"`
-	Ignore      []string          `json:"ignore"`
-	Phase       OptString         `json:"phase"`
-	Subagent    OptString         `json:"subagent"`
-	LanguageID  OptString         `json:"language_id"`
-	MinSeverity OptString         `json:"min_severity"`
-	Prompt      OptString         `json:"prompt"`
-	AbsPath     string            `json:"abs_path"`
-	RelPath     string            `json:"rel_path"`
-	HasShebang  OptBool           `json:"has_shebang"`
-	Executable  OptBool           `json:"executable"`
-	Extensions  OptHookExtensions `json:"extensions"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Description  OptString         `json:"description"`
+	Type         HookType          `json:"type"`
+	Engine       HookEngine        `json:"engine"`
+	RunAs        OptRunAs          `json:"run_as"`
+	Blocking     OptBool           `json:"blocking"`
+	Pattern      OptString         `json:"pattern"`
+	Ignore       []string          `json:"ignore"`
+	Phase        OptString         `json:"phase"`
+	Subagent     OptString         `json:"subagent"`
+	LanguageID   OptString         `json:"language_id"`
+	MinSeverity  OptString         `json:"min_severity"`
+	ChangedFiles OptString         `json:"changed_files"`
+	Prompt       OptString         `json:"prompt"`
+	AbsPath      string            `json:"abs_path"`
+	RelPath      string            `json:"rel_path"`
+	HasShebang   OptBool           `json:"has_shebang"`
+	Executable   OptBool           `json:"executable"`
+	Extensions   OptHookExtensions `json:"extensions"`
 }
 
 // GetID returns the value of ID.
@@ -469,6 +470,11 @@ func (s *Hook) GetLanguageID() OptString {
 // GetMinSeverity returns the value of MinSeverity.
 func (s *Hook) GetMinSeverity() OptString {
 	return s.MinSeverity
+}
+
+// GetChangedFiles returns the value of ChangedFiles.
+func (s *Hook) GetChangedFiles() OptString {
+	return s.ChangedFiles
 }
 
 // GetPrompt returns the value of Prompt.
@@ -564,6 +570,11 @@ func (s *Hook) SetLanguageID(val OptString) {
 // SetMinSeverity sets the value of MinSeverity.
 func (s *Hook) SetMinSeverity(val OptString) {
 	s.MinSeverity = val
+}
+
+// SetChangedFiles sets the value of ChangedFiles.
+func (s *Hook) SetChangedFiles(val OptString) {
+	s.ChangedFiles = val
 }
 
 // SetPrompt sets the value of Prompt.
@@ -665,15 +676,16 @@ func (s *HookExtensions) init() HookExtensions {
 
 // Ref: #/HookStatus
 type HookStatus struct {
-	Hook       Hook      `json:"hook"`
-	ConfigHash OptString `json:"config_hash"`
-	Status     Status    `json:"status"`
-	Paused     bool      `json:"paused"`
-	RunCount   int64     `json:"run_count"`
-	FailCount  int64     `json:"fail_count"`
-	LastRunID  OptString `json:"last_run_id"`
-	LastError  OptString `json:"last_error"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	Hook                       Hook      `json:"hook"`
+	ConfigHash                 OptString `json:"config_hash"`
+	Status                     Status    `json:"status"`
+	Paused                     bool      `json:"paused"`
+	RunCount                   int64     `json:"run_count"`
+	FailCount                  int64     `json:"fail_count"`
+	LastRunID                  OptString `json:"last_run_id"`
+	LastError                  OptString `json:"last_error"`
+	LastRunOmittedChangedFiles OptBool   `json:"last_run_omitted_changed_files"`
+	UpdatedAt                  time.Time `json:"updated_at"`
 }
 
 // GetHook returns the value of Hook.
@@ -714,6 +726,11 @@ func (s *HookStatus) GetLastRunID() OptString {
 // GetLastError returns the value of LastError.
 func (s *HookStatus) GetLastError() OptString {
 	return s.LastError
+}
+
+// GetLastRunOmittedChangedFiles returns the value of LastRunOmittedChangedFiles.
+func (s *HookStatus) GetLastRunOmittedChangedFiles() OptBool {
+	return s.LastRunOmittedChangedFiles
 }
 
 // GetUpdatedAt returns the value of UpdatedAt.
@@ -759,6 +776,11 @@ func (s *HookStatus) SetLastRunID(val OptString) {
 // SetLastError sets the value of LastError.
 func (s *HookStatus) SetLastError(val OptString) {
 	s.LastError = val
+}
+
+// SetLastRunOmittedChangedFiles sets the value of LastRunOmittedChangedFiles.
+func (s *HookStatus) SetLastRunOmittedChangedFiles(val OptBool) {
+	s.LastRunOmittedChangedFiles = val
 }
 
 // SetUpdatedAt sets the value of UpdatedAt.

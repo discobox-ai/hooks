@@ -454,6 +454,30 @@ type checkHookOutput struct {
 	Output      string          `json:"output"`
 }
 
+// uncheckedHook is a hook that passed without its changed file list in the
+// environment and has not declared that it does not need it there.
+type uncheckedHook struct {
+	HookID string `json:"hook_id"`
+	Name   string `json:"name,omitempty"`
+	Path   string `json:"path,omitempty"`
+}
+
+func uncheckedHooks(hooksList []client.HookStatus) []uncheckedHook {
+	out := []uncheckedHook{}
+	for _, h := range hooksList {
+		if h.LastRunOmittedChangedFiles && h.Hook.ChangedFiles != hooksapi.ChangedFilesFile {
+			out = append(out, uncheckedHook{HookID: h.Hook.ID, Name: h.Hook.Name, Path: h.Hook.RelPath})
+		}
+	}
+	return out
+}
+
+func writeUncheckedHooks(w io.Writer, unchecked []uncheckedHook) {
+	for _, h := range unchecked {
+		fmt.Fprintf(w, "warning: hook %s passed, but its changed files did not fit in the environment, so it may not have checked every file. If %s reads DISCOBOX_CHANGED_FILES or DISCOBOX_CHANGED_FILES_JSON, change it to read the file named by DISCOBOX_CHANGED_FILES_FILE or DISCOBOX_CHANGED_FILES_JSON_FILE. Then add \"changed_files: file\" to its front matter.\n", h.HookID, h.Path)
+	}
+}
+
 var errCheckFailed = errors.New("hooks check failed")
 
 func (a *app) newCheckCommand() *cobra.Command {
@@ -476,13 +500,14 @@ func (a *app) newCheckCommand() *cobra.Command {
 				return err
 			}
 			if a.opts.output == "json" {
-				if err := writeJSON(cmd.OutOrStdout(), map[string]any{"settled": resp.Settled, "running": resp.Running, "queued": resp.Queued, "pending_changes": resp.PendingChanges, "pending_snapshot": resp.PendingSnapshot, "pending_lsp": resp.PendingLSP, "failed": outputs}); err != nil {
+				if err := writeJSON(cmd.OutOrStdout(), map[string]any{"settled": resp.Settled, "running": resp.Running, "queued": resp.Queued, "pending_changes": resp.PendingChanges, "pending_snapshot": resp.PendingSnapshot, "pending_lsp": resp.PendingLSP, "failed": outputs, "unchecked": uncheckedHooks(resp.Hooks)}); err != nil {
 					return err
 				}
 			} else {
 				if err := writeCheckResult(cmd.OutOrStdout(), resp, outputs); err != nil {
 					return err
 				}
+				writeUncheckedHooks(cmd.OutOrStdout(), uncheckedHooks(resp.Hooks))
 			}
 			if !resp.Settled || len(outputs) > 0 {
 				return errCheckFailed

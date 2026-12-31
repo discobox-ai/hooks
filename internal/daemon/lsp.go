@@ -185,7 +185,7 @@ func (r *runtimeState) startLSPHook(ctx context.Context, hook hooks.Hook, rt *ls
 		Command:           hook.AbsPath,
 		RepoRoot:          r.cfg.RepoRoot,
 		LanguageID:        hook.LanguageID,
-		Env:               runner.BuildEnv(req, "[]"),
+		Env:               runner.BuildEnv(req),
 		OnDiagnostic: func(uri string, diagnostics []lspclient.Diagnostic) {
 			if ctx.Err() != nil || !r.isCurrentLSPRuntime(hook.ID, rt) {
 				return
@@ -337,7 +337,7 @@ func (r *runtimeState) launchLSPLocked(hook hooks.Hook, rt *lspRuntime) {
 // lspSeedChanges returns the current working-tree changes matching the hook
 // pattern, used to prime a language server started by an explicit run request.
 func (r *runtimeState) lspSeedChanges(ctx context.Context, hook hooks.Hook) []watcher.Change {
-	all := initialWorkingTreeChanges(ctx, r.cfg.RepoRoot)
+	all := r.workingTreeChanges(ctx)
 	seed := make([]watcher.Change, 0, len(all))
 	for _, change := range all {
 		if matched, err := lspDiagnosticPathMatchesHook(hook, change.Path); err == nil && matched {

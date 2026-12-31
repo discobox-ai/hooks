@@ -3,17 +3,18 @@ package runner
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/discobox-ai/hooks/pkg/hooklaunch"
+	"github.com/discobox-ai/hooks/pkg/hooks"
 )
 
 const (
@@ -36,6 +37,8 @@ type HookDefinition struct {
 	Engine  string
 	Path    string
 	Pattern string
+	// ChangedFiles is the hook's changed_files declaration.
+	ChangedFiles hooks.ChangedFiles
 
 	// Command is the hook file's path from the hook definition. Relative paths
 	// are resolved from RepoRoot by Run, which starts it as hooklaunch.Command
@@ -55,8 +58,10 @@ type Request struct {
 	Workspace string
 	RunID     string
 
-	ChangedFiles     []string
-	ChangedFilesJSON string
+	ChangedFiles []string
+	// TempDir is where Run puts the run's changed file lists. Empty means the
+	// system's temporary directory.
+	TempDir string
 
 	// IndexTree is the tree ID written from the committer's index for a
 	// pre-commit gate run, exported as DISCOBOX_INDEX_TREE. It is empty for
@@ -93,6 +98,13 @@ type Result struct {
 	TimedOut bool
 	Canceled bool
 
+	// StartFailed reports that the hook process was not started. Err says why,
+	// and the hook produced no output to explain it.
+	StartFailed bool
+	// ChangedFilesOmitted reports that the hook was started with its changed
+	// file list left out of the environment.
+	ChangedFilesOmitted bool
+
 	// Err is set for local execution failures such as start, timeout, or
 	// cancellation. A hook that starts and exits non-zero reports Success=false and
 	// ExitCode with Err left nil.
@@ -110,30 +122,45 @@ func Run(ctx context.Context, req Request) Result {
 		defer cancel()
 	}
 
-	if req.RepoRoot == "" {
+	notStarted := func(err error) Result {
 		res.ExitCode = ExitCodeStartup
-		res.Err = errors.New("repo root is required")
-		res.Duration = time.Since(start)
-		return res
-	}
-	if req.Hook.Command == "" {
-		res.ExitCode = ExitCodeStartup
-		res.Err = errors.New("hook command is required")
+		res.Err = err
+		res.StartFailed = true
 		res.Duration = time.Since(start)
 		return res
 	}
 
-	changedFilesJSON, err := changedFilesJSON(req)
-	if err != nil {
-		res.ExitCode = ExitCodeStartup
-		res.Err = err
-		res.Duration = time.Since(start)
-		return res
+	if req.RepoRoot == "" {
+		return notStarted(errors.New("repo root is required"))
 	}
+	if req.Hook.Command == "" {
+		return notStarted(errors.New("hook command is required"))
+	}
+
+	list, err := newChangedFileList(req.ChangedFiles)
+	if err != nil {
+		return notStarted(err)
+	}
+	// A gate's result decides whether a commit is made, so a pre-commit hook
+	// that may still be reading the variables is not run without them.
+	if list.omitted && req.Hook.Type == string(hooks.HookTypePreCommit) && req.Hook.ChangedFiles != hooks.ChangedFilesFile {
+		return notStarted(fmt.Errorf("%d staged files are too many for the environment, so this pre-commit hook was not started: if it reads %s or %s, change it to read the file named by %s or %s. Then add %q to its front matter",
+			len(req.ChangedFiles), envChangedFiles, envChangedFilesJSON, envChangedFilesFile, envChangedFilesJSONFile, "changed_files: "+string(hooks.ChangedFilesFile)))
+	}
+	removeList, err := list.write(req.TempDir, req.ChangedFiles)
+	if err != nil {
+		return notStarted(fmt.Errorf("write changed file lists: %w", err))
+	}
+	defer removeList()
 	var output bytes.Buffer
 	writer := io.Writer(&output)
 	if req.OutputWriter != nil {
 		writer = io.MultiWriter(&output, req.OutputWriter)
+	}
+
+	if list.omitted {
+		fmt.Fprintf(writer, "discobox-hooks: %d changed files are too many for the environment, so %s and %s are unset. Read the list from the file named by %s or %s.\n",
+			len(req.ChangedFiles), envChangedFiles, envChangedFilesJSON, envChangedFilesFile, envChangedFilesJSONFile)
 	}
 
 	cmdPath := req.Hook.Command
@@ -144,18 +171,16 @@ func Run(ctx context.Context, req Request) Result {
 	prog, args := hooklaunch.Command(cmdPath, req.Hook.Args)
 	cmd := exec.CommandContext(ctx, prog, args...)
 	cmd.Dir = req.RepoRoot
-	cmd.Env = BuildEnv(req, changedFilesJSON)
+	cmd.Env = buildEnv(req, list)
 	cmd.Stdout = writer
 	cmd.Stderr = writer
 	configureCommandForGroupKill(cmd)
 
 	if err := cmd.Start(); err != nil {
-		res.ExitCode = ExitCodeStartup
-		res.Err = err
-		res.Duration = time.Since(start)
 		res.Output, res.Truncated = summarizeOutput(output.String(), req.OutputSummaryBytes)
-		return res
+		return notStarted(err)
 	}
+	res.ChangedFilesOmitted = list.omitted
 
 	err = cmd.Wait()
 	res.Duration = time.Since(start)
@@ -189,8 +214,14 @@ func Run(ctx context.Context, req Request) Result {
 	return res
 }
 
-// BuildEnv returns the process environment for a hook run.
-func BuildEnv(req Request, changedFilesJSON string) []string {
+// BuildEnv returns the environment of a process that is not started for a
+// particular list of changed files, such as a language server. Run builds a
+// hook's environment itself.
+func BuildEnv(req Request) []string {
+	return buildEnv(req, changedFileList{json: "[]"})
+}
+
+func buildEnv(req Request, list changedFileList) []string {
 	base := req.Environ
 	if base == nil {
 		base = os.Environ()
@@ -217,41 +248,36 @@ func BuildEnv(req Request, changedFilesJSON string) []string {
 	if workspace == "" {
 		workspace = req.RepoRoot
 	}
-	changedFilesDisplay := strings.Join(req.ChangedFiles, "\n")
-	contract := map[string]string{
-		"DISCOBOX_SESSION_ID":         req.SessionID,
-		"DISCOBOX_REPO_ROOT":          req.RepoRoot,
-		"DISCOBOX_WORKSPACE":          workspace,
-		"DISCOBOX_HOOK_ID":            req.Hook.ID,
-		"DISCOBOX_HOOK_NAME":          req.Hook.Name,
-		"DISCOBOX_HOOK_TYPE":          req.Hook.Type,
-		"DISCOBOX_HOOK_PATH":          req.Hook.Path,
-		"DISCOBOX_HOOK_PATTERN":       req.Hook.Pattern,
-		"DISCOBOX_HOOK_RUN_ID":        req.RunID,
-		"DISCOBOX_CHANGED_FILES":      changedFilesDisplay,
-		"DISCOBOX_CHANGED_FILES_JSON": changedFilesJSON,
-		"DISCOBOX_DB_PATH":            req.DBPath,
-		"DISCOBOX_SOCKET_PATH":        req.SocketPath,
-		"DISCOBOX_INDEX_TREE":         req.IndexTree,
+	omitted := ""
+	if list.omitted {
+		omitted = "1"
 	}
-	contractOrder := []string{
-		"DISCOBOX_SESSION_ID",
-		"DISCOBOX_REPO_ROOT",
-		"DISCOBOX_WORKSPACE",
-		"DISCOBOX_HOOK_ID",
-		"DISCOBOX_HOOK_NAME",
-		"DISCOBOX_HOOK_TYPE",
-		"DISCOBOX_HOOK_PATH",
-		"DISCOBOX_HOOK_PATTERN",
-		"DISCOBOX_HOOK_RUN_ID",
-		"DISCOBOX_CHANGED_FILES",
-		"DISCOBOX_CHANGED_FILES_JSON",
-		"DISCOBOX_DB_PATH",
-		"DISCOBOX_SOCKET_PATH",
-		"DISCOBOX_INDEX_TREE",
+	for _, kv := range [][2]string{
+		{"DISCOBOX_SESSION_ID", req.SessionID},
+		{"DISCOBOX_REPO_ROOT", req.RepoRoot},
+		{"DISCOBOX_WORKSPACE", workspace},
+		{"DISCOBOX_HOOK_ID", req.Hook.ID},
+		{"DISCOBOX_HOOK_NAME", req.Hook.Name},
+		{"DISCOBOX_HOOK_TYPE", req.Hook.Type},
+		{"DISCOBOX_HOOK_PATH", req.Hook.Path},
+		{"DISCOBOX_HOOK_PATTERN", req.Hook.Pattern},
+		{"DISCOBOX_HOOK_RUN_ID", req.RunID},
+		{envChangedFiles, list.display},
+		{envChangedFilesJSON, list.json},
+		{envChangedFilesFile, list.file},
+		{envChangedFilesJSONFile, list.jsonFile},
+		{envChangedFilesOmitted, omitted},
+		{"DISCOBOX_DB_PATH", req.DBPath},
+		{"DISCOBOX_SOCKET_PATH", req.SocketPath},
+		{"DISCOBOX_INDEX_TREE", req.IndexTree},
+	} {
+		put(kv[0], kv[1])
 	}
-	for _, k := range contractOrder {
-		put(k, contract[k])
+	if list.omitted {
+		// Unset, not empty: an empty list means that no files changed.
+		order = slices.DeleteFunc(order, func(k string) bool {
+			return isEnvName(k, envChangedFiles) || isEnvName(k, envChangedFilesJSON)
+		})
 	}
 
 	out := make([]string, 0, len(order))
@@ -259,17 +285,6 @@ func BuildEnv(req Request, changedFilesJSON string) []string {
 		out = append(out, k+"="+merged[k])
 	}
 	return out
-}
-
-func changedFilesJSON(req Request) (string, error) {
-	if req.ChangedFilesJSON != "" {
-		return req.ChangedFilesJSON, nil
-	}
-	payload, err := json.Marshal(req.ChangedFiles)
-	if err != nil {
-		return "", fmt.Errorf("marshal changed files json: %w", err)
-	}
-	return string(payload), nil
 }
 
 func summarizeOutput(output string, limit int) (string, bool) {

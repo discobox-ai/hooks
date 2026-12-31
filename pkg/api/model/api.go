@@ -84,7 +84,10 @@ type HookStatus struct {
 	FailCount  int64        `json:"fail_count"`
 	LastRunID  string       `json:"last_run_id,omitempty"`
 	LastError  string       `json:"last_error,omitempty"`
-	UpdatedAt  time.Time    `json:"updated_at"`
+	// LastRunOmittedChangedFiles reports that the run named by LastRunID passed
+	// with its changed file list left out of its environment.
+	LastRunOmittedChangedFiles bool      `json:"last_run_omitted_changed_files,omitempty"`
+	UpdatedAt                  time.Time `json:"updated_at"`
 }
 
 // Event is the API view returned for audit events.

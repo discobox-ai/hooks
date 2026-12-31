@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -312,7 +313,7 @@ func (r *runtimeState) run(parent context.Context) (err error) {
 	// repairs the file.
 	_ = r.reloadDiscovery(r.ctx)
 	if initialSnapshot == nil {
-		initialChanges := initialWorkingTreeChanges(r.ctx, r.cfg.RepoRoot)
+		initialChanges := r.workingTreeChanges(r.ctx)
 		if len(initialChanges) > 0 {
 			// The checkpoint holds no rows yet, so the flush that records these
 			// changes has to write the whole snapshot rather than a diff. The
@@ -982,6 +983,15 @@ func cloneWatcherSnapshot(in map[string]watcher.Entry) map[string]watcher.Entry 
 	return out
 }
 
+// workingTreeChanges returns the working-tree changes against HEAD, without the
+// daemon's own files.
+func (r *runtimeState) workingTreeChanges(ctx context.Context) []watcher.Change {
+	ignore := ignoreHookRuntimePaths(r.cfg)
+	return slices.DeleteFunc(initialWorkingTreeChanges(ctx, r.cfg.RepoRoot), func(c watcher.Change) bool {
+		return ignore(c.Path, watcher.Entry{})
+	})
+}
+
 func initialWorkingTreeChanges(ctx context.Context, repoRoot string) []watcher.Change {
 	if gitOutput(ctx, repoRoot, "rev-parse", "--verify", "HEAD") == "" {
 		return nil
@@ -1305,11 +1315,11 @@ func (r *runtimeState) runHook(ctx context.Context, h hooks.Hook, files []models
 
 	var res runner.Result
 	if !h.IsScript() {
-		res = runner.Result{Success: false, ExitCode: runner.ExitCodeStartup, Err: fmt.Errorf("unsupported hook engine %q", h.Engine)}
+		res = runner.Result{Success: false, ExitCode: runner.ExitCodeStartup, StartFailed: true, Err: fmt.Errorf("unsupported hook engine %q", h.Engine)}
 	} else {
-		res = runner.Run(ctx, runner.Request{Hook: runnerHookDefinition(h), SessionID: r.cfg.SessionID, RepoRoot: r.cfg.RepoRoot, Workspace: r.cfg.RepoRoot, RunID: runRow.ID, ChangedFiles: changedPaths, DBPath: r.cfg.DBPath, SocketPath: r.cfg.SocketPath, OutputWriter: logs})
+		res = runner.Run(ctx, runner.Request{Hook: runnerHookDefinition(h), SessionID: r.cfg.SessionID, RepoRoot: r.cfg.RepoRoot, Workspace: r.cfg.RepoRoot, RunID: runRow.ID, ChangedFiles: changedPaths, TempDir: r.cfg.TempDir, DBPath: r.cfg.DBPath, SocketPath: r.cfg.SocketPath, OutputWriter: logs})
 	}
-	logs.Flush()
+	logs.finish(res)
 	status := hooks.StatusSuccess
 	if !res.Success {
 		status = hooks.StatusFailure
@@ -1318,7 +1328,7 @@ func (r *runtimeState) runHook(ctx context.Context, h hooks.Hook, files []models
 	if res.Err != nil {
 		errMsg = res.Err.Error()
 	}
-	_ = r.store.FinishRun(ctx, runRow.ID, models.RunResult{Status: status, ExitCode: res.ExitCode, Error: errMsg, FinishedAt: time.Now().UTC()})
+	_ = r.store.FinishRun(ctx, runRow.ID, models.RunResult{Status: status, ExitCode: res.ExitCode, Error: errMsg, ChangedFilesOmitted: res.ChangedFilesOmitted, FinishedAt: time.Now().UTC()})
 	_ = r.recordEvent("hook.run.finished", h.ID, runRow.ID, "hook run finished", map[string]any{"status": string(status), "exit_code": res.ExitCode, "success": res.Success, "error": errMsg})
 	return res
 }
@@ -1328,7 +1338,7 @@ func runnerHookDefinition(h hooks.Hook) runner.HookDefinition {
 	if cmd == "" {
 		cmd = h.RelPath
 	}
-	return runner.HookDefinition{ID: h.ID, Name: h.Name, Type: string(h.Type), Engine: string(h.Engine), Path: h.RelPath, Pattern: h.Pattern, Command: cmd}
+	return runner.HookDefinition{ID: h.ID, Name: h.Name, Type: string(h.Type), Engine: string(h.Engine), Path: h.RelPath, Pattern: h.Pattern, ChangedFiles: h.ChangedFiles, Command: cmd}
 }
 
 func nonNilStrings(in []string) []string {
@@ -1594,6 +1604,16 @@ func (w *hookLogWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// finish ends a run's log. A hook that was not started wrote nothing, so the
+// reason goes in its log, where check, output and the event stream read it.
+func (w *hookLogWriter) finish(res runner.Result) {
+	w.Flush()
+	if res.StartFailed && res.Err != nil {
+		fmt.Fprintf(w, "hook did not start: %v\n", res.Err)
+		w.Flush()
+	}
+}
+
 func (w *hookLogWriter) Flush() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -1646,7 +1666,9 @@ func (r *runtimeState) signalDrain() {
 
 func ignoreHookRuntimePaths(cfg Config) watcher.IgnoreFunc {
 	return func(path string, _ watcher.Entry) bool {
-		for _, p := range []string{cfg.DBPath, cfg.SocketPath} {
+		// TempDir holds each run's changed file lists, which must not trigger
+		// hooks when it is inside the repository.
+		for _, p := range []string{cfg.DBPath, cfg.SocketPath, cfg.TempDir} {
 			if p == "" {
 				continue
 			}

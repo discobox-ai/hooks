@@ -39,3 +39,6 @@
 - Resolve only the Git root for pre-commit hook installation and removal.
   Socket validation during the #27 rebase blocked both operations when the
   runtime path was too long.
+- Give a hook no unbounded value in one environment variable or argument. Linux
+  refuses to start a process with an entry over 131,071 bytes, and the failed
+  run's files go back to the queue, so the session stays stuck (#34).
